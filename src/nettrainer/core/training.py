@@ -1,0 +1,190 @@
+"""Replay buffer, optimizers, seeding, and training steps (4.4, 4.12).
+
+Imports only PyTorch, NumPy, stdlib, and ``core.model`` (plus ``core.engine`` for symmetries).
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from collections import deque
+
+import torch
+import torch.nn as nn
+
+from nettrainer.core.engine import dihedral_symmetries
+from nettrainer.core.model import CPU_DEVICE, Net2048, encode_boards
+
+
+def set_cpu_threads(threads: int) -> None:
+    """Configure PyTorch to use at most ``threads`` CPU threads (FR-CPU-03)."""
+    torch.set_num_threads(max(1, int(threads)))
+
+
+def seed_all(seed: int) -> None:
+    """Seed Python and PyTorch CPU RNGs for reproducible runs (D-09, NFR-03)."""
+    random.seed(seed)
+    torch.manual_seed(seed)
+
+
+def create_optimizer(
+    model: Net2048,
+    kind: str = "adam",
+    lr: float = 0.003,
+) -> torch.optim.Optimizer:
+    """Create one of the four supported optimizers (FR-LIV-03).
+
+    Supported kinds: ``"sgd"``, ``"momentum"`` (0.9), ``"adam"``, ``"adamw"`` (wd=0.01).
+
+    Example:
+        >>> opt = create_optimizer(Net2048([16]), "adam", 0.003)
+        >>> isinstance(opt, torch.optim.Adam)
+        True
+    """
+    params = model.parameters()
+    if kind == "sgd":
+        return torch.optim.SGD(params, lr=lr)
+    if kind == "momentum":
+        return torch.optim.SGD(params, lr=lr, momentum=0.9)
+    if kind == "adam":
+        return torch.optim.Adam(params, lr=lr)
+    if kind == "adamw":
+        return torch.optim.AdamW(params, lr=lr, weight_decay=0.01)
+    raise ValueError(f"Unknown optimizer kind: {kind!r}")
+
+
+class ReplayBuffer:
+    """Fixed-capacity replay buffer with optional deduplication and 8x symmetry augmentation.
+
+    Implements FR-LIV-05, FR-LIV-06, and FR-LIV-07.
+    """
+
+    def __init__(
+        self,
+        capacity: int = 3000,
+        *,
+        deduplicate: bool = True,
+        augment_symmetries: bool = False,
+        seed: int = 42,
+    ) -> None:
+        self._capacity = max(1, capacity)
+        self.deduplicate = deduplicate
+        self.augment_symmetries = augment_symmetries
+        self._rng = random.Random(seed)
+        self._samples: deque[tuple[int, int]] = deque()
+        self._seen: set[int] = set()
+
+    @property
+    def capacity(self) -> int:
+        return self._capacity
+
+    def set_capacity(self, new_capacity: int) -> None:
+        """Resize buffer capacity at runtime, evicting oldest entries if needed."""
+        self._capacity = max(1, int(new_capacity))
+        while len(self._samples) > self._capacity:
+            old_board, _ = self._samples.popleft()
+            self._seen.discard(old_board)
+
+    def clear(self) -> None:
+        """Empty all buffered samples (FR-LIV-08)."""
+        self._samples.clear()
+        self._seen.clear()
+
+    def __len__(self) -> int:
+        return len(self._samples)
+
+    def _add_single(self, board: int, move: int) -> bool:
+        if self.deduplicate and board in self._seen:
+            return False
+        if len(self._samples) >= self._capacity:
+            old_board, _ = self._samples.popleft()
+            self._seen.discard(old_board)
+        self._samples.append((board, move))
+        self._seen.add(board)
+        return True
+
+    def add(self, board: int, move: int) -> int:
+        """Add a ``(board, correct_move)`` sample. Returns the number of entries added."""
+        if self.augment_symmetries:
+            added = 0
+            for sym_board, sym_move in dihedral_symmetries(board, move):
+                if self._add_single(sym_board, sym_move):
+                    added += 1
+            return added
+        return 1 if self._add_single(board, move) else 0
+
+    def sample(self, batch_size: int) -> tuple[list[int], list[int]]:
+        """Draw a random batch without replacement when ``len >= batch_size`` (FR-LIV-05)."""
+        n = len(self._samples)
+        if n == 0:
+            return [], []
+        if n >= batch_size:
+            chosen = self._rng.sample(list(self._samples), batch_size)
+        else:
+            chosen = [self._samples[self._rng.randrange(n)] for _ in range(batch_size)]
+        boards = [b for b, _ in chosen]
+        labels = [m for _, m in chosen]
+        return boards, labels
+
+
+_CROSS_ENTROPY = nn.CrossEntropyLoss()
+
+
+def train_batch(
+    model: Net2048,
+    optimizer: torch.optim.Optimizer,
+    boards: list[int],
+    labels: list[int],
+) -> float:
+    """Run one cross-entropy training step on a batch of ``(board, label)`` pairs.
+
+    Returns the scalar loss (may be NaN/Inf if training diverged).
+    """
+    if not boards:
+        return 0.0
+    model.train()
+    x = encode_boards(boards)
+    y = torch.tensor(labels, dtype=torch.long, device=CPU_DEVICE)
+    optimizer.zero_grad(set_to_none=True)
+    logits = model(x)
+    loss = _CROSS_ENTROPY(logits, y)
+    loss_val = float(loss.item())
+    if not math.isfinite(loss_val):
+        return loss_val
+    loss.backward()
+    optimizer.step()
+    return loss_val
+
+
+def train_batch_tensors(
+    model: Net2048,
+    optimizer: torch.optim.Optimizer,
+    x: torch.Tensor,
+    y: torch.Tensor,
+) -> float:
+    """Run one cross-entropy training step on pre-encoded tensors (used in sweeps)."""
+    model.train()
+    optimizer.zero_grad(set_to_none=True)
+    logits = model(x)
+    loss = _CROSS_ENTROPY(logits, y)
+    loss_val = float(loss.item())
+    if not math.isfinite(loss_val):
+        return loss_val
+    loss.backward()
+    optimizer.step()
+    return loss_val
+
+
+@torch.no_grad()
+def evaluate_tensors(
+    model: Net2048,
+    x: torch.Tensor,
+    y: torch.Tensor,
+) -> tuple[float, float]:
+    """Compute validation ``(agreement, loss)`` on pre-encoded tensors."""
+    model.eval()
+    logits = model(x)
+    loss = float(_CROSS_ENTROPY(logits, y).item())
+    preds = torch.argmax(logits, dim=-1)
+    acc = float((preds == y).float().mean().item())
+    return acc, loss

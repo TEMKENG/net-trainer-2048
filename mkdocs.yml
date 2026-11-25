@@ -1,0 +1,28 @@
+site_name: 2048 Net Trainer
+site_description: Watch a PyTorch neural network learn 2048 by imitating heuristics, humans, or AI agents via MCP.
+theme:
+  name: material
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - content.code.copy
+plugins:
+  - search
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [src]
+markdown_extensions:
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+nav:
+  - Home: index.md
+  - Architecture: architecture.md
+  - Game Rules: game-rules.md
+  - MCP Server: mcp.md
+  - User Guide: how-to/user-guide.md
+  - Decisions (ADRs): adr/0001-decisions.md
+  - Requirements: requirements.md

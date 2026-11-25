@@ -1,0 +1,20 @@
+services:
+  nettrainer-service:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: nettrainer-service:latest
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - nettrainer_data:/data
+    environment:
+      NETTRAINER_DATA_DIR: /data
+      NETTRAINER_LOG_LEVEL: ${NETTRAINER_LOG_LEVEL:-info}
+      NETTRAINER_THREADS: ${NETTRAINER_THREADS:-}
+      NETTRAINER_MCP_TOKEN: ${NETTRAINER_MCP_TOKEN:-}
+      NETTRAINER_MCP_HINTS: ${NETTRAINER_MCP_HINTS:-true}
+    restart: unless-stopped
+
+volumes:
+  nettrainer_data:

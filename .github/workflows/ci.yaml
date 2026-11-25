@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+
+jobs:
+  lint-type-arch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --extra all --extra docs --group dev
+      - name: Ruff format & lint
+        run: |
+          uv run ruff format --check src tests
+          uv run ruff check src tests
+      - name: Mypy type check
+        run: uv run mypy src/nettrainer
+      - name: Architecture import-linter contracts (ARC-08)
+        run: uv run lint-imports
+      - name: Translation completeness check (FR-I18N-07)
+        run: |
+          uv run python -c "from nettrainer.gui.i18n import check_missing_translations; m = check_missing_translations(); assert not m, f'Missing translations: {m}'"
+      - name: Strict documentation build (DOCS-14)
+        run: uv run mkdocs build --strict
+
+  core-service-mcp-tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --extra service --group dev
+      - name: Run core, service, and MCP tests with coverage
+        run: uv run pytest tests/core tests/service tests/mcpserver --cov=nettrainer.core --cov-fail-under=90
+
+  gui-tests:
+    runs-on: ubuntu-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Qt headless system libs
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync --frozen --extra all --group dev
+      - name: Run headless Qt UI and responsiveness tests
+        run: uv run pytest tests/gui
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Docker service image
+        run: docker build -f docker/Dockerfile -t nettrainer-service:ci .
+      - name: Smoke test container (/health, sweep, /mcp)
+        run: |
+          docker run -d --name nt-ci -p 127.0.0.1:8000:8000 -e NETTRAINER_MCP_TOKEN=ci-secret-token nettrainer-service:ci
+          sleep 5
+          curl -sf http://127.0.0.1:8000/health
+          curl -sf -X POST http://127.0.0.1:8000/mcp \
+            -H "Authorization: Bearer ci-secret-token" \
+            -H "Content-Type: application/json" \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q "get_rules"
+          docker rm -f nt-ci

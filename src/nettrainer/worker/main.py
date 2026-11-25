@@ -1,0 +1,230 @@
+"""Local worker process entry point (D-10, ARC-01, ARC-03).
+
+Runs PyTorch, engine, teacher, live session, sweeps, and optional local MCP HTTP server
+in a separate OS process communicating with the Qt UI over a multiprocessing pipe.
+"""
+
+from __future__ import annotations
+
+import logging
+import socket
+import threading
+from multiprocessing.connection import Connection
+from typing import Any
+
+from nettrainer import __version__
+from nettrainer.core.config import (
+    AppSettings,
+    SearchSpace,
+    SessionConfig,
+    default_threads,
+    resolve_data_dir,
+)
+from nettrainer.core.experiments import SweepRunner
+from nettrainer.core.games import GameManager
+from nettrainer.core.messages import (
+    CommandMessage,
+    ErrorEvent,
+    McpStatusEvent,
+    ReadyEvent,
+    RecordSummary,
+)
+from nettrainer.core.session import LiveSession
+from nettrainer.core.storage import Storage, StorageBusyError
+from nettrainer.mcpserver.http import EmbeddedMcpHttpServer
+from nettrainer.mcpserver.server import NetTrainerMcpServer
+
+
+def _is_port_free(port: int) -> bool:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return True
+        except OSError:
+            return False
+
+
+def run_worker(conn: Connection, data_dir: str | None = None) -> None:
+    """Main loop of the local worker process."""
+    send_lock = threading.Lock()
+    seq = 0
+
+    def emit(event: dict[str, Any]) -> None:
+        nonlocal seq
+        with send_lock:
+            if "seq" not in event or event["seq"] == 0:
+                seq += 1
+                event["seq"] = seq
+            try:
+                conn.send(event)
+            except (BrokenPipeError, EOFError, OSError):
+                pass
+
+    resolved_dir = resolve_data_dir(data_dir)
+    storage = Storage(resolved_dir)
+    if not storage.writable:
+        emit(
+            ErrorEvent(
+                code="DATA_DIR_NOT_WRITABLE",
+                params={"path": str(resolved_dir)},
+            ).model_dump()
+        )
+
+    settings = AppSettings(data_dir=str(resolved_dir))
+    threads = default_threads()
+    game_manager = GameManager(storage, default_win_target=settings.win_target)
+    mcp_server = NetTrainerMcpServer(storage, game_manager, teaching_bridge=None)
+    mcp_http: EmbeddedMcpHttpServer | None = None
+    session: LiveSession | None = None
+    sweep_runner = SweepRunner(storage, emit=emit, threads=threads)
+
+    def emit_mcp_status(port_busy: bool = False) -> None:
+        enabled = mcp_http is not None
+        open_games = game_manager.list_open_games()
+        agents = sorted({g["agent_name"] for g in open_games if g.get("agent_name")})
+        teaching_agent = next(
+            (g["agent_name"] for g in open_games if g.get("teaching") and g.get("agent_name")),
+            None,
+        )
+        emit(
+            McpStatusEvent(
+                enabled=enabled,
+                address=f"http://127.0.0.1:{settings.mcp.port}/mcp" if enabled else None,
+                port_busy=port_busy,
+                connected_agents=agents,
+                open_games=open_games,
+                teaching_agent=teaching_agent,
+            ).model_dump()
+        )
+
+    def toggle_mcp(allowed: bool) -> None:
+        nonlocal mcp_http
+        if allowed and mcp_http is None:
+            if not _is_port_free(settings.mcp.port):
+                emit_mcp_status(port_busy=True)
+                return
+            mcp_http = EmbeddedMcpHttpServer(mcp_server, settings.mcp.port, settings.mcp.token)
+            mcp_http.start()
+            emit_mcp_status(port_busy=False)
+        elif not allowed and mcp_http is not None:
+            mcp_http.stop()
+            mcp_http = None
+            emit_mcp_status(port_busy=False)
+        else:
+            emit_mcp_status(port_busy=False)
+
+    # Emit ReadyEvent once PyTorch and SQLite are initialized (3.5.1)
+    rec = storage.get_records(player="teacher", win_target=settings.win_target)
+    emit(
+        ReadyEvent(
+            version=__version__,
+            threads=threads,
+            records=RecordSummary(
+                player="teacher",
+                win_target=settings.win_target,
+                all_time_score=int(rec["best_score"]),
+                all_time_best_tile=int(rec["best_tile"]),
+                all_time_longest_game=int(rec["longest_game"]),
+                all_time_best_agreement=float(rec["best_agreement"]),
+                tile_ladder=rec["tile_ladder"],
+                total_games=int(rec["total_games"]),
+            ),
+        ).model_dump()
+    )
+
+    try:
+        while True:
+            try:
+                raw = conn.recv()
+            except (EOFError, OSError):
+                break
+
+            try:
+                cmd_msg = CommandMessage.model_validate(raw)
+                cmd = cmd_msg.cmd
+                payload = cmd_msg.payload
+
+                if cmd == "shutdown":
+                    break
+
+                if cmd == "configure":
+                    new_settings = AppSettings.model_validate(payload)
+                    old_port = settings.mcp.port
+                    old_token = settings.mcp.token
+                    settings = new_settings
+                    game_manager.hints_enabled = settings.mcp.hints
+                    game_manager.default_win_target = settings.win_target
+                    if settings.threads is not None:
+                        sweep_runner.threads = settings.threads
+                    if mcp_http is not None and (
+                        settings.mcp.port != old_port or settings.mcp.token != old_token
+                    ):
+                        toggle_mcp(False)
+                    toggle_mcp(settings.mcp.allowed)
+
+                elif cmd == "create_session":
+                    if session is not None:
+                        session.close()
+                    scfg = SessionConfig.model_validate(payload)
+                    session = LiveSession(scfg, storage, game_manager, emit)
+                    mcp_server.teaching_bridge = session
+                    session.emit_snapshot()
+
+                elif cmd == "update_session" and session is not None:
+                    session.update(payload)
+
+                elif cmd == "run" and session is not None:
+                    session.run()
+
+                elif cmd == "pause" and session is not None:
+                    session.pause()
+
+                elif cmd == "step" and session is not None:
+                    session.step(payload.get("move"))
+
+                elif cmd == "load_model" and session is not None:
+                    session.load_model(payload["path"])
+
+                elif cmd == "start_sweep":
+                    space = SearchSpace.model_validate(payload)
+                    if session is not None:
+                        session.pause(for_sweep=True)
+
+                    def _after_sweep() -> None:
+                        if session is not None:
+                            session.resume_after_sweep()
+
+                    sweep_runner.start_async(space, on_done=_after_sweep)
+
+                elif cmd == "cancel_sweep":
+                    sweep_runner.cancel()
+
+                elif cmd == "set_agents_allowed":
+                    settings.mcp.allowed = bool(payload.get("allowed", False))
+                    toggle_mcp(settings.mcp.allowed)
+
+                elif cmd == "reset_records":
+                    storage.reset_records()
+                    if session is not None:
+                        session.emit_snapshot()
+
+            except StorageBusyError:
+                emit(ErrorEvent(code="STORAGE_BUSY").model_dump())
+            except Exception as exc:
+                logging.exception("Worker command failed")
+                emit(ErrorEvent(code="WORKER_ERROR", params={"detail": str(exc)}).model_dump())
+
+    finally:
+        sweep_runner.cancel()
+        if mcp_http is not None:
+            mcp_http.stop()
+        if session is not None:
+            session.close()
+        game_manager.flush_all()
+        storage.close()
+
+
+def main() -> int:
+    """Standalone entry point placeholder for packaging."""
+    print("nettrainer-worker is started internally by the GUI process.")
+    return 0
