@@ -109,7 +109,11 @@ class Net2048(nn.Module):
 
     def layer_weights(self) -> list[list[list[float]]]:
         """Return weight matrices ``[W_0, W_1, ...]`` as nested Python lists."""
-        return [layer.weight.detach().cpu().tolist() for layer in self.linears]
+        return [
+            layer.weight.detach().cpu().tolist()
+            for layer in self.linears
+            if isinstance(layer, nn.Linear)
+        ]
 
     @torch.no_grad()
     def predict(self, board: int) -> PredictionResult:

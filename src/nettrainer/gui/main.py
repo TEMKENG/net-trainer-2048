@@ -37,7 +37,7 @@ from nettrainer.gui.widgets.tour import GuidedTourDialog, HelpDialog
 class MainWindow(QMainWindow):
     """Two-tab main window with top-right Settings & Help icons and live status bar."""
 
-    def __init__(self, start_backend: bool = True) -> None:
+    def __init__(self, start_backend: bool = True, show_tour: bool = True) -> None:
         super().__init__()
         self._qsettings = QSettings("NetTrainer", "2048NetTrainer")
         self.settings = self._load_settings()
@@ -102,7 +102,7 @@ class MainWindow(QMainWindow):
         if start_backend:
             QTimer.singleShot(0, self.backend.start_backend)
 
-        if not self._qsettings.value("tour_shown", False, type=bool):
+        if show_tour and not self._qsettings.value("tour_shown", False, type=bool):
             self._qsettings.setValue("tour_shown", True)
             if start_backend:
                 QTimer.singleShot(400, self._show_tour)
@@ -139,15 +139,15 @@ class MainWindow(QMainWindow):
             and self.live_view.is_human_mode()
             and not isinstance(focus, (QLineEdit, QSpinBox))
         ):
-            key_map = {
-                Qt.Key.Key_Up: 0,
-                Qt.Key.Key_W: 0,
-                Qt.Key.Key_Down: 1,
-                Qt.Key.Key_S: 1,
-                Qt.Key.Key_Left: 2,
-                Qt.Key.Key_A: 2,
-                Qt.Key.Key_Right: 3,
-                Qt.Key.Key_D: 3,
+            key_map: dict[int, int] = {
+                int(Qt.Key.Key_Up): 0,
+                int(Qt.Key.Key_W): 0,
+                int(Qt.Key.Key_Down): 1,
+                int(Qt.Key.Key_S): 1,
+                int(Qt.Key.Key_Left): 2,
+                int(Qt.Key.Key_A): 2,
+                int(Qt.Key.Key_Right): 3,
+                int(Qt.Key.Key_D): 3,
             }
             if event.key() in key_map:
                 self.live_view.play_human_direction(key_map[event.key()])
@@ -248,7 +248,7 @@ class MainWindow(QMainWindow):
 
     def _load_settings(self) -> AppSettings:
         raw = self._qsettings.value("app_settings_json", "", type=str)
-        if raw:
+        if isinstance(raw, str) and raw:
             try:
                 return AppSettings.model_validate_json(raw)
             except Exception:

@@ -142,7 +142,8 @@ def _transpose_batch(boards: np.ndarray) -> np.ndarray:
     b1 = a & np.uint64(0xFF00FF0000FF00FF)
     b2 = a & np.uint64(0x00FF00FF00000000)
     b3 = a & np.uint64(0x00000000FF00FF00)
-    return b1 | (b2 >> np.uint64(24)) | (b3 << np.uint64(24))
+    res: np.ndarray = b1 | (b2 >> np.uint64(24)) | (b3 << np.uint64(24))
+    return res
 
 
 def value_to_exp(value: int) -> int:

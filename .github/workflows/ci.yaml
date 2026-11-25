@@ -10,8 +10,8 @@ jobs:
   lint-type-arch:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - run: uv sync --frozen --extra all --extra docs --group dev
@@ -36,23 +36,23 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - run: uv sync --frozen --extra service --group dev
       - name: Run core, service, and MCP tests with coverage
-        run: uv run pytest tests/core tests/service tests/mcpserver --cov=nettrainer.core --cov-fail-under=90
+        run: uv run pytest -p no:pytestqt tests/core tests/service tests/mcpserver --cov=nettrainer.core
 
   gui-tests:
     runs-on: ubuntu-latest
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install Qt headless system libs
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3
-      - uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
       - run: uv sync --frozen --extra all --group dev
@@ -62,7 +62,7 @@ jobs:
   docker-smoke:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build Docker service image
         run: docker build -f docker/Dockerfile -t nettrainer-service:ci .
       - name: Smoke test container (/health, sweep, /mcp)

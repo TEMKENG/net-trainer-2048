@@ -345,9 +345,9 @@ class GameManager:
             raise GameError("BAD_ARGUMENT", "note must be at most 280 characters.")
 
         with self._lock:
-            if by_id:
-                game = self._open_games.get(game_or_id)
-                if game is None:
+            if isinstance(game_or_id, str):
+                found = self._open_games.get(game_or_id)
+                if found is None:
                     stored = self.storage.get_game(game_or_id)
                     if stored is not None and stored["status"] != "playing":
                         raise GameError(
@@ -358,6 +358,7 @@ class GameManager:
                         "UNKNOWN_GAME",
                         f"No game with id '{game_or_id}'. Call list_games or start_game.",
                     )
+                game = found
             else:
                 game = game_or_id
 
@@ -460,13 +461,14 @@ class GameManager:
     def preview_moves(self, game_or_id: GameInstance | str) -> dict[str, Any]:
         """Preview all four directions without mutating the game (FR-AGT-11)."""
         by_id = isinstance(game_or_id, str)
-        if by_id:
-            game = self.get_open_game(game_or_id)
-            if game is None:
+        if isinstance(game_or_id, str):
+            found = self.get_open_game(game_or_id)
+            if found is None:
                 raise GameError(
                     "UNKNOWN_GAME",
                     f"No active game with id '{game_or_id}'. Call list_games or start_game.",
                 )
+            game = found
         else:
             game = game_or_id
 
@@ -503,13 +505,14 @@ class GameManager:
 
         by_id = isinstance(game_or_id, str)
         with self._lock:
-            if by_id:
-                game = self.get_open_game(game_or_id)
-                if game is None:
+            if isinstance(game_or_id, str):
+                found = self.get_open_game(game_or_id)
+                if found is None:
                     raise GameError(
                         "UNKNOWN_GAME",
                         f"No active game with id '{game_or_id}'. Call list_games or start_game.",
                     )
+                game = found
             else:
                 game = game_or_id
             if game.status != "playing":

@@ -91,7 +91,7 @@ class LocalBackend(TrainerBackend):
         self._settings = settings
         self._ctx = multiprocessing.get_context("spawn")
         self._proc: Any = None
-        self._conn: Connection | None = None
+        self._conn: Any = None
         self._poll_timer = QTimer(self)
         self._poll_timer.setInterval(16)
         self._poll_timer.timeout.connect(self._poll_pipe)

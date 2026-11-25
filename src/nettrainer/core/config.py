@@ -197,12 +197,12 @@ class SearchSpace(BaseModel):
         2
     """
 
-    optimizer: list[OptimizerKind] = Field(default_factory=lambda: ["adam"])
+    optimizer: list[OptimizerKind] = Field(default_factory=lambda: ["adam"])  # type: ignore[arg-type]
     lr: list[float] = Field(default_factory=lambda: [0.003])
     batch_size: list[int] = Field(default_factory=lambda: [32])
     hidden: list[list[int]] = Field(default_factory=lambda: [[32, 16]])
     epochs: list[int] = Field(default_factory=lambda: [15])
-    teacher: list[HeuristicKind] = Field(default_factory=lambda: ["corner"])
+    teacher: list[HeuristicKind] = Field(default_factory=lambda: ["corner"])  # type: ignore[arg-type]
     depth: list[int] = Field(default_factory=lambda: [3])
     samples: int = Field(default=3000, ge=50, le=100000)
     seed: int = 42

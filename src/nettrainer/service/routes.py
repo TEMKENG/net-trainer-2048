@@ -153,9 +153,9 @@ def start_sweep(space: SearchSpace, request: Request) -> dict[str, Any]:
     if active is not None:
         active.set_paused_for_sweep(True)
     try:
-        sweep_id = runner.start(
+        sweep_id = runner.start_async(
             space,
-            on_finished=(lambda: active.set_paused_for_sweep(False)) if active else None,
+            on_done=(lambda: active.set_paused_for_sweep(False)) if active else None,
         )
     except ValueError as exc:
         if active is not None:
@@ -171,7 +171,7 @@ def get_sweep(sweep_id: str, request: Request) -> dict[str, Any]:
     sweep = request.app.state.storage.get_sweep(sweep_id)
     if sweep is None:
         raise HTTPException(status_code=404, detail="SWEEP_NOT_FOUND")
-    return sweep
+    return dict(sweep)
 
 
 @router.delete("/sweeps/{sweep_id}")

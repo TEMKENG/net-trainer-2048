@@ -87,3 +87,5 @@ class LearningCurveWidget(QWidget):
             ys = [float(e.get(key) or 0.0) * scale for e in epochs]
             is_sel = r.get("id") == selected_run_id
             self._plot.plot(xs, ys, pen=fg_pen if is_sel else bg_pen)
+
+    show_experiment_curves = plot_runs

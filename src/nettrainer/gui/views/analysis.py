@@ -37,6 +37,17 @@ class AnalysisSummaryWidget(QWidget):
         layout.addWidget(self._effects_lbl)
         layout.addWidget(self._shapley_lbl)
 
+    def set_tokens(self, _tokens: dict[str, str]) -> None:
+        self.update()
+
+    def set_data(
+        self,
+        runs: list[dict[str, Any]],
+        metric: str,
+        selected_run_id: str | None,
+    ) -> None:
+        self.update_analysis(runs, metric, selected_run_id)
+
     def update_analysis(
         self,
         runs: list[dict[str, Any]],

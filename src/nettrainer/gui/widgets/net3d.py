@@ -127,6 +127,8 @@ class Network3DWidget(QWidget):
         self._teacher_path = None
         self.update()
 
+    rebuild_network = rebuild
+
     def update_state(
         self,
         *,

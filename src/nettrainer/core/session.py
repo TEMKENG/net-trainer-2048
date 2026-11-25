@@ -453,7 +453,8 @@ class LiveSession:
     ) -> dict[str, Any] | None:
         if not self.is_teaching_game(game_id):
             return None
-        return self.game_manager.get_hint(game_id, heuristic=heuristic, look_ahead=look_ahead)
+        res = self.game_manager.get_hint(game_id, heuristic=heuristic, look_ahead=look_ahead)
+        return dict(res) if isinstance(res, dict) else None
 
     # ── MCP Teaching Bridge (called from MCP HTTP thread) ────────────────────
 

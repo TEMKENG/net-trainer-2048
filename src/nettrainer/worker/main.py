@@ -44,7 +44,10 @@ def _is_port_free(port: int) -> bool:
             return False
 
 
-def run_worker(conn: Connection, data_dir: str | None = None) -> None:
+def run_worker(
+    conn: Connection,
+    initial_settings: dict[str, Any] | str | None = None,
+) -> None:
     """Main loop of the local worker process."""
     send_lock = threading.Lock()
     seq = 0
@@ -60,7 +63,15 @@ def run_worker(conn: Connection, data_dir: str | None = None) -> None:
             except (BrokenPipeError, EOFError, OSError):
                 pass
 
-    resolved_dir = resolve_data_dir(data_dir)
+    if isinstance(initial_settings, dict):
+        settings = AppSettings.model_validate(initial_settings)
+    elif isinstance(initial_settings, str):
+        settings = AppSettings(data_dir=initial_settings)
+    else:
+        settings = AppSettings()
+
+    resolved_dir = resolve_data_dir(settings.data_dir)
+    settings.data_dir = str(resolved_dir)
     storage = Storage(resolved_dir)
     if not storage.writable:
         emit(
@@ -70,20 +81,28 @@ def run_worker(conn: Connection, data_dir: str | None = None) -> None:
             ).model_dump()
         )
 
-    settings = AppSettings(data_dir=str(resolved_dir))
-    threads = default_threads()
-    game_manager = GameManager(storage, default_win_target=settings.win_target)
-    mcp_server = NetTrainerMcpServer(storage, game_manager, teaching_bridge=None)
+    threads = settings.threads if settings.threads is not None else default_threads()
+    game_manager = GameManager(
+        storage,
+        default_win_target=settings.win_target,
+        hints_allowed=settings.mcp.hints,
+        max_open_games=settings.mcp.max_open_games,
+    )
+    session_cfg = SessionConfig()
+    session_cfg.game.win_target = settings.win_target
+    session_cfg.train.threads = threads
+    session: LiveSession | None = LiveSession(session_cfg, storage, game_manager, emit)
+    mcp_server = NetTrainerMcpServer(storage, game_manager, teaching_bridge=session)
     mcp_http: EmbeddedMcpHttpServer | None = None
-    session: LiveSession | None = None
     sweep_runner = SweepRunner(storage, emit=emit, threads=threads)
 
     def emit_mcp_status(port_busy: bool = False) -> None:
         enabled = mcp_http is not None
-        open_games = game_manager.list_open_games()
-        agents = sorted({g["agent_name"] for g in open_games if g.get("agent_name")})
+        open_objs = game_manager.list_open_games()
+        open_games = [g.state_dict() for g in open_objs]
+        agents = sorted({g.agent_name for g in open_objs if g.agent_name})
         teaching_agent = next(
-            (g["agent_name"] for g in open_games if g.get("teaching") and g.get("agent_name")),
+            (g.agent_name for g in open_objs if g.teaching and g.agent_name),
             None,
         )
         emit(
@@ -131,6 +150,10 @@ def run_worker(conn: Connection, data_dir: str | None = None) -> None:
             ),
         ).model_dump()
     )
+    assert session is not None
+    session.emit_snapshot()
+    if settings.mcp.allowed:
+        toggle_mcp(True)
 
     try:
         while True:
@@ -152,8 +175,15 @@ def run_worker(conn: Connection, data_dir: str | None = None) -> None:
                     old_port = settings.mcp.port
                     old_token = settings.mcp.token
                     settings = new_settings
-                    game_manager.hints_enabled = settings.mcp.hints
+                    game_manager.hints_allowed = settings.mcp.hints
                     game_manager.default_win_target = settings.win_target
+                    if session is not None:
+                        session.update(
+                            {
+                                "threads": settings.threads,
+                                "win_target": settings.win_target,
+                            }
+                        )
                     if settings.threads is not None:
                         sweep_runner.threads = settings.threads
                     if mcp_http is not None and (

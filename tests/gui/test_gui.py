@@ -74,3 +74,28 @@ def test_gui_module_does_not_import_torch() -> None:
     )
     assert proc.returncode == 0, proc.stderr
     assert "OK" in proc.stdout
+
+
+def test_local_backend_worker_starts_steps_and_handles_keys(
+    qtbot: object, tmp_path: object, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """End-to-end regression test: real LocalBackend worker spawns, steps, and keyPressEvent works."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeyEvent
+
+    monkeypatch.setenv("NETTRAINER_DATA_DIR", str(tmp_path))
+    win = MainWindow(start_backend=True, show_tour=False)
+    qtbot.addWidget(win)  # type: ignore[attr-defined]
+    try:
+        with qtbot.waitSignal(win.backend.ready, timeout=45000):  # type: ignore[attr-defined]
+            pass
+        assert win.live_view.start_btn.isEnabled()
+
+        with qtbot.waitSignal(win.backend.move_played, timeout=15000):  # type: ignore[attr-defined]
+            win.backend.step(None)
+
+        # Ensure keyPressEvent never raises AttributeError
+        ev = QKeyEvent(QKeyEvent.Type.KeyPress, Qt.Key.Key_Left, Qt.KeyboardModifier.NoModifier)
+        win.keyPressEvent(ev)
+    finally:
+        win.close()

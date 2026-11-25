@@ -374,6 +374,8 @@ class LiveTrainingView(QWidget):
         self.step_btn.setEnabled(True)
         self._sync_start_button()
 
+    on_ready = set_ready
+
     def set_tokens(self, tokens: dict[str, str]) -> None:
         self.net3d.set_tokens(tokens)
         self.curve.set_tokens(tokens)
@@ -395,7 +397,10 @@ class LiveTrainingView(QWidget):
 
     @property
     def is_human_play(self) -> bool:
-        return self.teacher_combo.currentData() == "human"
+        return bool(self.teacher_combo.currentData() == "human")
+
+    def is_human_mode(self) -> bool:
+        return self.is_human_play
 
     def toggle_run(self) -> None:
         if not self._ready or self.is_human_play:
@@ -408,6 +413,8 @@ class LiveTrainingView(QWidget):
     def handle_human_key(self, direction: int) -> None:
         if self.is_human_play:
             self._backend.step(direction)
+
+    play_human_direction = handle_human_key
 
     def on_snapshot(self, snap: SnapshotEvent) -> None:
         self._running = snap.running
@@ -423,7 +430,7 @@ class LiveTrainingView(QWidget):
             activations=snap.activations,
             path=snap.path,
             teacher_path=snap.teacher_path,
-            chosen_move=snap.net_move,
+            net_move=snap.net_move,
             teacher_move=snap.teacher_move,
             agree=snap.agree,
             hidden_sizes=snap.hidden_sizes,
@@ -442,7 +449,7 @@ class LiveTrainingView(QWidget):
             activations=evt.activations,
             path=evt.path,
             teacher_path=evt.teacher_path,
-            chosen_move=evt.net_move,
+            net_move=evt.net_move,
             teacher_move=evt.teacher_move,
             agree=evt.agree,
         )
@@ -453,7 +460,7 @@ class LiveTrainingView(QWidget):
         self.tile_ladder.update_ladder(evt.records.tile_ladder, evt.records.total_games)
 
         mark = evt.stats.best_tile.session if evt.new_session_best_tile else None
-        self.curve.append_point(self._move_counter, evt.stats.agreement, best_tile_mark=mark)
+        self.curve.append_point(self._move_counter, evt.stats.agreement, new_best_tile=mark)
 
         net_name = _DIR_SYMBOLS[evt.net_move]
         t_name = _DIR_SYMBOLS[evt.teacher_move]
@@ -497,7 +504,7 @@ class LiveTrainingView(QWidget):
         is_human = kind == "human"
         is_agent = kind == "agent"
         self.human_bar.setVisible(is_human)
-        self.net3d.set_fixed_front(is_human)
+        self.net3d.set_auto_rotate(not is_human)
         self._agent_setup_btn.setVisible(is_agent)
         self.depth_spin.setEnabled(not (is_human or is_agent))
         self.player_combo.setEnabled(not (is_human or is_agent))
@@ -531,8 +538,9 @@ class LiveTrainingView(QWidget):
     def _rebuild_layer_editors(self) -> None:
         while self._layer_rows_box.count():
             item = self._layer_rows_box.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
+            w = item.widget() if item is not None else None
+            if w is not None:
+                w.deleteLater()
         self._layer_spins.clear()
         for idx, width in enumerate(self._hidden_layers):
             row_w = QWidget()
@@ -570,7 +578,7 @@ class LiveTrainingView(QWidget):
         if reply == QMessageBox.StandardButton.Yes:
             self.curve.clear()
             self._move_counter = 0
-            self.net3d.rebuild_network(list(self._hidden_layers))
+            self.net3d.rebuild(list(self._hidden_layers))
             self._backend.update_session({"hidden": list(self._hidden_layers)})
 
     def _confirm_reset_records(self) -> None:

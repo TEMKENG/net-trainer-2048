@@ -66,6 +66,7 @@ class _ToggleGroup(QWidget):
         self._row.addStretch()
         layout.addLayout(self._row)
 
+        self._custom_edit: QLineEdit | None = None
         if allow_custom:
             custom_row = QHBoxLayout()
             self._custom_edit = QLineEdit()
@@ -77,8 +78,6 @@ class _ToggleGroup(QWidget):
             custom_row.addWidget(self._custom_edit, 1)
             custom_row.addWidget(add_btn)
             layout.addLayout(custom_row)
-        else:
-            self._custom_edit = None
 
     def _add_btn(self, text: str, val: Any, checked: bool) -> None:
         btn = QPushButton(text)
