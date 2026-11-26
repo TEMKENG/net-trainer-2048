@@ -19,7 +19,13 @@ import numpy as np
 import torch
 
 from nettrainer.core.config import SearchSpace, default_threads
-from nettrainer.core.engine import best_tile, board_to_exponents, new_game_board, step_board
+from nettrainer.core.engine import (
+    best_tile,
+    board_to_exponents,
+    new_game_board,
+    step_board,
+    valid_directions,
+)
 from nettrainer.core.messages import RunDoneEvent, SweepDoneEvent, SweepProgressEvent
 from nettrainer.core.model import CPU_DEVICE, Net2048
 from nettrainer.core.storage import Storage
@@ -85,20 +91,58 @@ def generate_or_load_dataset(
 ) -> tuple[np.ndarray, np.ndarray, int]:
     """Generate a teacher dataset or load it from the data cache (FR-EXP-05).
 
-    Returns ``(X_float32_N_16, y_int64_N, teacher_best_tile)``.
+    Returns ``(X_float32_N_16, y_int64_N, teacher_best_tile)``. Use
+    :func:`generate_or_load_dataset_with_games` to also obtain per-sample game ids.
+    """
+    x_arr, y_arr, max_tile, _ = generate_or_load_dataset_with_games(
+        storage,
+        teacher=teacher,
+        depth=depth,
+        samples=samples,
+        seed=seed,
+        win_target=win_target,
+        cancel_event=cancel_event,
+        on_progress=on_progress,
+    )
+    return x_arr, y_arr, max_tile
+
+
+def generate_or_load_dataset_with_games(
+    storage: Storage,
+    *,
+    teacher: str,
+    depth: int,
+    samples: int,
+    seed: int,
+    win_target: int,
+    cancel_event: threading.Event | None = None,
+    on_progress: Callable[[int, int, int], None] | None = None,
+) -> tuple[np.ndarray, np.ndarray, int, np.ndarray]:
+    """Like :func:`generate_or_load_dataset` but also returns per-sample game indices.
+
+    Caches written before game indices were recorded fall back to contiguous
+    pseudo-games of 50 samples (samples are stored in play order).
     """
     cache_path = storage.dataset_path(teacher, depth, samples, seed, win_target)
     if not storage.in_memory and cache_path.exists():
         loaded = np.load(cache_path)
+        x_cached = loaded["x"].astype(np.float32)
+        if "g" in loaded.files:
+            games = loaded["g"].astype(np.int64)
+        else:
+            games = np.arange(len(x_cached), dtype=np.int64) // 50
         return (
-            loaded["x"].astype(np.float32),
+            x_cached,
             loaded["y"].astype(np.int64),
             int(loaded["best_tile"]),
+            games,
         )
 
     rng = random.Random(seed)
     x_list: list[list[float]] = []
     y_list: list[int] = []
+    g_list: list[int] = []
+    game_index = 0
     seen_boards: set[int] = set()
     max_tile = 0
 
@@ -109,17 +153,20 @@ def generate_or_load_dataset(
         dec = choose_move(board, heuristic=teacher, depth=depth, seed=rng.randrange(1 << 30))
         if dec.best_move < 0:
             board = new_game_board(rng)
+            game_index += 1
             continue
 
         if board not in seen_boards:
             seen_boards.add(board)
             x_list.append([e / 15.0 for e in board_to_exponents(board)])
             y_list.append(dec.best_move)
+            g_list.append(game_index)
 
         res = step_board(board, dec.best_move, rng, win_target=win_target)
         max_tile = max(max_tile, res.best_tile)
         if res.status != "playing":
             board = new_game_board(rng)
+            game_index += 1
         else:
             board = res.board
 
@@ -128,12 +175,65 @@ def generate_or_load_dataset(
 
     x_arr = np.array(x_list, dtype=np.float32)
     y_arr = np.array(y_list, dtype=np.int64)
+    g_arr = np.array(g_list, dtype=np.int64)
 
     if not storage.in_memory and len(x_list) == samples and storage.writable:
         cache_path.parent.mkdir(parents=True, exist_ok=True)
-        np.savez_compressed(cache_path, x=x_arr, y=y_arr, best_tile=np.int64(max_tile))
+        np.savez_compressed(cache_path, x=x_arr, y=y_arr, g=g_arr, best_tile=np.int64(max_tile))
 
-    return x_arr, y_arr, max_tile
+    return x_arr, y_arr, max_tile, g_arr
+
+
+def split_by_game(
+    game_ids: np.ndarray, seed: int, train_fraction: float = 0.8
+) -> tuple[np.ndarray, np.ndarray]:
+    """Deterministically split sample indices so that no game is in both parts.
+
+    Consecutive positions of one game are nearly identical; splitting per board
+    leaks them into validation and inflates ``val_acc``.
+
+    Example:
+        >>> tr, va = split_by_game(np.array([0, 0, 1, 1, 2, 2, 3, 3, 4, 4]), seed=1)
+        >>> sorted(tr.tolist() + va.tolist()) == list(range(10)), len(va) > 0
+        (True, True)
+    """
+    n = len(game_ids)
+    if n == 0:
+        empty = np.array([], dtype=np.int64)
+        return empty, empty
+    rng = np.random.default_rng(seed)
+    unique, counts = np.unique(game_ids, return_counts=True)
+    count_of = {int(g): int(c) for g, c in zip(unique, counts, strict=True)}
+    target = max(1, int(n * train_fraction))
+    train_games: list[int] = []
+    taken = 0
+    for g in rng.permutation(unique):
+        if taken >= target:
+            break
+        train_games.append(int(g))
+        taken += count_of[int(g)]
+    in_train = np.isin(game_ids, train_games)
+    train_idx = np.flatnonzero(in_train)
+    val_idx = np.flatnonzero(~in_train)
+    if len(val_idx) == 0:
+        # One giant game: fall back to a contiguous tail so validation is never empty.
+        cut = min(max(1, int(n * train_fraction)), n - 1) if n > 1 else 1
+        train_idx = np.arange(cut)
+        val_idx = np.arange(cut, n) if cut < n else np.arange(n - 1, n)
+    return train_idx.astype(np.int64), val_idx.astype(np.int64)
+
+
+def legal_move_mask(x: np.ndarray) -> np.ndarray:
+    """Return an ``(N, 4)`` boolean mask of legal moves for encoded boards ``x``."""
+    exps = np.rint(np.asarray(x, dtype=np.float64) * 15.0).astype(np.int64)
+    mask = np.zeros((len(exps), 4), dtype=bool)
+    for i, row in enumerate(exps):
+        board = 0
+        for cell, e in enumerate(row):
+            board |= int(e) << (4 * cell)
+        for d in valid_directions(board):
+            mask[i, d] = True
+    return mask
 
 
 def evaluate_network_games(
@@ -240,7 +340,7 @@ class SweepRunner:
         # Cache datasets per (teacher, depth, samples, seed, win_target)
         datasets: dict[
             tuple[str, int, int, int, int],
-            tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
+            tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor],
         ] = {}
 
         best_acc = -1.0
@@ -276,7 +376,7 @@ class SweepRunner:
                         )
                     )
 
-                x_np, y_np, _ = generate_or_load_dataset(
+                x_np, y_np, _, g_np = generate_or_load_dataset_with_games(
                     self.storage,
                     teacher=cfg["teacher"],
                     depth=cfg["depth"],
@@ -289,20 +389,18 @@ class SweepRunner:
                 if self._cancel.is_set() or len(x_np) < 5:
                     break
 
-                # FR-EXP-06: deterministic shuffle + 80% train / 20% val split
-                split_rng = np.random.default_rng(cfg["seed"])
-                perm = split_rng.permutation(len(x_np))
-                n_train = max(1, int(len(x_np) * 0.8))
-                train_idx = perm[:n_train]
-                val_idx = perm[n_train:] if n_train < len(x_np) else perm[:1]
+                # FR-EXP-06: deterministic 80% train / 20% val split, grouped by game so
+                # near-identical neighbouring positions never leak into validation.
+                train_idx, val_idx = split_by_game(g_np, seed=cfg["seed"])
                 datasets[ds_key] = (
                     torch.tensor(x_np[train_idx], dtype=torch.float32, device=CPU_DEVICE),
                     torch.tensor(y_np[train_idx], dtype=torch.long, device=CPU_DEVICE),
                     torch.tensor(x_np[val_idx], dtype=torch.float32, device=CPU_DEVICE),
                     torch.tensor(y_np[val_idx], dtype=torch.long, device=CPU_DEVICE),
+                    torch.tensor(legal_move_mask(x_np[val_idx]), device=CPU_DEVICE),
                 )
 
-            x_train, y_train, x_val, y_val = datasets[ds_key]
+            x_train, y_train, x_val, y_val, val_mask = datasets[ds_key]
 
             run_id = f"{sid}_r{run_idx:03d}"
             t0 = time.perf_counter()
@@ -338,6 +436,7 @@ class SweepRunner:
 
                 train_loss = float(sum(losses) / max(1, len(losses)))
                 val_acc, val_loss = evaluate_tensors(model, x_val, y_val)
+                val_acc_legal, _ = evaluate_tensors(model, x_val, y_val, legal_mask=val_mask)
                 if not math.isfinite(val_loss):
                     diverged = True
                     break
@@ -348,6 +447,8 @@ class SweepRunner:
                         "train_loss": train_loss,
                         "val_loss": val_loss,
                         "val_acc": val_acc,
+                        "val_acc_legal": val_acc_legal,
+                        "val_split": "by_game",
                     }
                 )
                 self._emit(

@@ -938,6 +938,10 @@ class LiveSession:
         return True
 
     def _apply_update(self, changes: dict[str, Any]) -> None:
+        if "teacher_kind" in changes and "teacher" not in changes:
+            # The desktop UI historically sent ``teacher_kind``; accept both spellings
+            # (previously the UI's teacher selector had no effect at all).
+            changes = {**changes, "teacher": changes["teacher_kind"]}
         old_teacher = self.config.teacher.kind
         old_hidden = list(self.config.net.hidden)
 
@@ -991,6 +995,8 @@ class LiveSession:
                 # FR-LIV-08: changing teacher or heuristic empties buffer, weights stay
                 self.buffer.clear()
                 self._train_queue.clear()
+                # Agreement against the old teacher says nothing about the new one.
+                self._agreement_window.clear()
                 if self.current_game is not None and self.current_game.status == "playing":
                     self.game_manager.end_game(self.current_game.game_id)
                     self._teaching_game_id = None

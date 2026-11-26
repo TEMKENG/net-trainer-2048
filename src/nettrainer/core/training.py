@@ -73,6 +73,9 @@ class ReplayBuffer:
         self._rng = random.Random(seed)
         self._samples: deque[tuple[int, int]] = deque()
         self._seen: set[int] = set()
+        # Multiplicity per board: with deduplication off a board can be stored twice,
+        # and evicting one copy must not forget the other.
+        self._seen_counts: dict[int, int] = {}
 
     @property
     def capacity(self) -> int:
@@ -82,13 +85,22 @@ class ReplayBuffer:
         """Resize buffer capacity at runtime, evicting oldest entries if needed."""
         self._capacity = max(1, int(new_capacity))
         while len(self._samples) > self._capacity:
-            old_board, _ = self._samples.popleft()
+            self._evict_oldest()
+
+    def _evict_oldest(self) -> None:
+        old_board, _ = self._samples.popleft()
+        remaining = self._seen_counts.get(old_board, 0) - 1
+        if remaining <= 0:
+            self._seen_counts.pop(old_board, None)
             self._seen.discard(old_board)
+        else:
+            self._seen_counts[old_board] = remaining
 
     def clear(self) -> None:
         """Empty all buffered samples (FR-LIV-08)."""
         self._samples.clear()
         self._seen.clear()
+        self._seen_counts.clear()
 
     def __len__(self) -> int:
         return len(self._samples)
@@ -97,10 +109,10 @@ class ReplayBuffer:
         if self.deduplicate and board in self._seen:
             return False
         if len(self._samples) >= self._capacity:
-            old_board, _ = self._samples.popleft()
-            self._seen.discard(old_board)
+            self._evict_oldest()
         self._samples.append((board, move))
         self._seen.add(board)
+        self._seen_counts[board] = self._seen_counts.get(board, 0) + 1
         return True
 
     def add(self, board: int, move: int) -> int:
@@ -116,12 +128,13 @@ class ReplayBuffer:
     def sample(self, batch_size: int) -> tuple[list[int], list[int]]:
         """Draw a random batch without replacement when ``len >= batch_size`` (FR-LIV-05)."""
         n = len(self._samples)
-        if n == 0:
+        if n == 0 or n < batch_size:
+            # FR-LIV-05: train only once the buffer holds a full batch. Previously the
+            # first moves trained e.g. 4 steps x 32 copies of one single sample.
             return [], []
-        if n >= batch_size:
-            chosen = self._rng.sample(list(self._samples), batch_size)
-        else:
-            chosen = [self._samples[self._rng.randrange(n)] for _ in range(batch_size)]
+        # Sample indices instead of copying the whole deque (same RNG draws).
+        samples = self._samples
+        chosen = [samples[i] for i in self._rng.sample(range(n), batch_size)]
         boards = [b for b, _ in chosen]
         labels = [m for _, m in chosen]
         return boards, labels
@@ -180,11 +193,18 @@ def evaluate_tensors(
     model: Net2048,
     x: torch.Tensor,
     y: torch.Tensor,
+    legal_mask: torch.Tensor | None = None,
 ) -> tuple[float, float]:
-    """Compute validation ``(agreement, loss)`` on pre-encoded tensors."""
+    """Compute validation ``(agreement, loss)`` on pre-encoded tensors.
+
+    With ``legal_mask`` (``N x 4`` bool) the prediction is the most probable *legal*
+    move, which is how live agreement is measured (FR-LIV-01).
+    """
     model.eval()
     logits = model(x)
     loss = float(_CROSS_ENTROPY(logits, y).item())
+    if legal_mask is not None:
+        logits = logits.masked_fill(~legal_mask, float("-inf"))
     preds = torch.argmax(logits, dim=-1)
     acc = float((preds == y).float().mean().item())
     return acc, loss
