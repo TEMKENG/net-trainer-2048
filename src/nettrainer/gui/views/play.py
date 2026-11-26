@@ -1,4 +1,4 @@
-"""Human play controls and 2D/3D view toggle helper (section 4.5, FR-HUM-01..06)."""
+"""Human play controls (section 4.5, FR-HUM-01..06)."""
 
 from __future__ import annotations
 
@@ -6,10 +6,18 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QWidget
 
 from nettrainer.gui.i18n import Translator
+from nettrainer.gui.widgets.common import caption
+
+_KEYS = (
+    ("↑", 0, "Move up (Up arrow or W)"),
+    ("↓", 1, "Move down (Down arrow or S)"),
+    ("←", 2, "Move left (Left arrow or A)"),
+    ("→", 3, "Move right (Right arrow or D)"),
+)
 
 
 class HumanPlayControls(QWidget):
-    """On-screen directional buttons and 3D/2D board toggle for human play."""
+    """On-screen direction buttons shown while the human is the teacher."""
 
     move_clicked = Signal(int)
     move_requested = move_clicked
@@ -27,45 +35,28 @@ class HumanPlayControls(QWidget):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
-
-        self._btn_up = QPushButton("↑")
-        self._btn_down = QPushButton("↓")
-        self._btn_left = QPushButton("←")
-        self._btn_right = QPushButton("→")
-
-        self._btn_up.setToolTip("Move up (Up arrow or W)")
-        self._btn_down.setToolTip("Move down (Down arrow or S)")
-        self._btn_left.setToolTip("Move left (Left arrow or A)")
-        self._btn_right.setToolTip("Move right (Right arrow or D)")
-
-        self._btn_up.clicked.connect(lambda: self.move_clicked.emit(0))
-        self._btn_down.clicked.connect(lambda: self.move_clicked.emit(1))
-        self._btn_left.clicked.connect(lambda: self.move_clicked.emit(2))
-        self._btn_right.clicked.connect(lambda: self.move_clicked.emit(3))
-
-        self._toggle_view = QPushButton(
-            translator.tr_text("2D board") if translator is not None else "2D board"
-        )
-        self._toggle_view.setToolTip("Switch between 3D network view and classic 2D board.")
-        self._toggle_view.clicked.connect(self._toggle)
-
-        for b in (self._btn_left, self._btn_up, self._btn_down, self._btn_right):
-            layout.addWidget(b)
+        self._hint = caption("", "muted")
+        layout.addWidget(self._hint)
         layout.addStretch()
-        layout.addWidget(self._toggle_view)
-
-    def _toggle(self) -> None:
-        self._is_2d = not self._is_2d
+        self._buttons: list[tuple[QPushButton, str]] = []
+        for symbol, direction, tip in (_KEYS[2], _KEYS[0], _KEYS[1], _KEYS[3]):
+            btn = QPushButton(symbol)
+            btn.setFixedWidth(44)
+            btn.clicked.connect(lambda _c=False, d=direction: self.move_clicked.emit(d))
+            layout.addWidget(btn)
+            self._buttons.append((btn, tip))
         self.retranslate()
-        self.view_mode_changed.emit(self._is_2d)
+
+    def _t(self, key: str) -> str:
+        return self._tr.tr_text(key) if self._tr is not None else key
 
     def set_2d_mode(self, is_2d: bool) -> None:
         self._is_2d = is_2d
-        self.retranslate()
 
     def retranslate(self) -> None:
-        key = "3D with network" if self._is_2d else "2D board"
-        self._toggle_view.setText(self._tr.tr_text(key) if self._tr is not None else key)
+        self._hint.setText(self._t("Your move: arrow keys, WASD or the buttons."))
+        for btn, tip in self._buttons:
+            btn.setToolTip(self._t(tip))
 
 
 HumanPlayBar = HumanPlayControls

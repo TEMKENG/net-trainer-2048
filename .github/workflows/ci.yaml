@@ -42,7 +42,7 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen --extra service --group dev
       - name: Run core, service, and MCP tests with coverage
-        run: uv run pytest -p no:pytestqt tests/core tests/service tests/mcpserver --cov=nettrainer.core
+        run: uv run pytest -p no:pytestqt tests/core tests/service tests/mcpserver tests/test_contracts.py tests/test_event_flow.py --cov=nettrainer.core
 
   gui-tests:
     runs-on: ubuntu-latest
@@ -56,8 +56,15 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --frozen --extra all --group dev
-      - name: Run headless Qt UI and responsiveness tests
-        run: uv run pytest tests/gui
+      - name: Run headless Qt UI tests
+        run: uv run pytest tests/gui -m "not slow"
+      - name: UI responsiveness under load (5 ms timer, short turbo run + 8-run sweep)
+        # Informational on shared runners (CPU noise); the full 60 s run is documented
+        # in docs/performance.md and runs locally with NT_RESP_TURBO_S=60.
+        continue-on-error: true
+        env:
+          NT_RESP_TURBO_S: "10"
+        run: uv run pytest tests/gui/test_responsiveness.py -s
 
   docker-smoke:
     runs-on: ubuntu-latest

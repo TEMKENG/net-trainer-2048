@@ -1,16 +1,18 @@
 """Main Qt desktop window for 2048 Net Trainer (sections 10.1, 10.6, 11.12, NFR-UI-07).
 
-Never imports PyTorch (D-13, ARC-06). Starts the local worker in the background
-so the window appears within 2 seconds.
+Never imports PyTorch (D-13, ARC-06). The window is shown before heavy parts are
+built: the worker starts in the background, pyqtgraph loads after the first frame
+and the Experiments tab is constructed on first use (or when the UI is idle).
 """
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
 
-from PySide6.QtCore import QSettings, Qt, QTimer
-from PySide6.QtGui import QKeyEvent, QKeySequence, QShortcut
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QKeyEvent, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -18,9 +20,10 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMainWindow,
     QMessageBox,
-    QPushButton,
     QSpinBox,
     QTabWidget,
+    QToolButton,
+    QVBoxLayout,
     QWidget,
 )
 
@@ -29,10 +32,10 @@ from nettrainer.core.messages import ErrorEvent, McpStatusEvent, ReadyEvent
 from nettrainer.gui.backend import LocalBackend, ServiceBackend, TrainerBackend
 from nettrainer.gui.i18n import Translator
 from nettrainer.gui.theme import ThemeManager
-from nettrainer.gui.views.experiments import ExperimentsView
 from nettrainer.gui.views.live import LiveTrainingView
-from nettrainer.gui.views.settings import SettingsDialog
-from nettrainer.gui.widgets.tour import GuidedTourDialog, HelpDialog
+from nettrainer.gui.widgets.common import StatusDot, make_icon
+
+EXPERIMENTS_IDLE_BUILD_MS = 1500
 
 
 def open_app_settings() -> QSettings:
@@ -47,6 +50,18 @@ def open_app_settings() -> QSettings:
     return QSettings("NetTrainer", "2048NetTrainer")
 
 
+def _dot_icon(color_hex: str) -> QIcon:
+    pm = QPixmap(16, 16)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor(color_hex))
+    p.drawEllipse(5, 5, 7, 7)
+    p.end()
+    return QIcon(pm)
+
+
 class MainWindow(QMainWindow):
     """Two-tab main window with top-right Settings & Help icons and live status bar."""
 
@@ -54,6 +69,8 @@ class MainWindow(QMainWindow):
         super().__init__()
         self._qsettings = open_app_settings()
         self._connected = False
+        self._mcp_evt: McpStatusEvent | None = None
+        self._tab_active = [False, False]
         self.settings = self._load_settings()
 
         self.translator = Translator(self.settings.language)
@@ -61,65 +78,105 @@ class MainWindow(QMainWindow):
         self.backend: TrainerBackend = self._create_backend()
 
         self.setWindowTitle(self.translator.tr_text("2048 Net Trainer"))
-        self.resize(1280, 760)
+        self.resize(1360, 820)
+        self.setMinimumSize(1024, 680)
         self._restore_geometry()
 
-        # Exactly two tabs (FR-UI-01)
+        # Exactly two tabs (FR-UI-01); Experiments is built lazily.
         self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
         self.live_view = LiveTrainingView(self.backend, self.translator)
-        self.exp_view = ExperimentsView(self.backend, self.translator)
+        self._exp_view = None
+        self._exp_host = QWidget()
+        self._exp_host_layout = QVBoxLayout(self._exp_host)
+        self._exp_host_layout.setContentsMargins(0, 0, 0, 0)
         self.tabs.addTab(self.live_view, self.translator.tr_text("Live training"))
-        self.tabs.addTab(self.exp_view, self.translator.tr_text("Experiments"))
+        self.tabs.addTab(self._exp_host, self.translator.tr_text("Experiments"))
+        self.tabs.currentChanged.connect(self._on_tab_changed)
 
-        # Top-right gear and '?' icons (FR-UI-06)
+        # Top-right settings and help icons (FR-UI-06)
         corner = QWidget()
         c_layout = QHBoxLayout(corner)
-        c_layout.setContentsMargins(0, 2, 6, 2)
-        c_layout.setSpacing(6)
-        self.settings_btn = QPushButton("⚙")
-        self.settings_btn.setFixedSize(30, 26)
-        self.settings_btn.setToolTip("Settings (Ctrl+,)")
+        c_layout.setContentsMargins(0, 0, 8, 0)
+        c_layout.setSpacing(4)
+        self.settings_btn = QToolButton()
+        self.help_btn = QToolButton()
+        for btn in (self.settings_btn, self.help_btn):
+            btn.setProperty("variant", "icon")
+            btn.setFixedSize(32, 32)
+            btn.setIconSize(QSize(18, 18))
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            c_layout.addWidget(btn)
         self.settings_btn.clicked.connect(self.open_settings)
-
-        self.help_btn = QPushButton("?")
-        self.help_btn.setFixedSize(30, 26)
-        self.help_btn.setToolTip("Help & User Guide (F1)")
         self.help_btn.clicked.connect(lambda: self.open_help(None))
-        c_layout.addWidget(self.settings_btn)
-        c_layout.addWidget(self.help_btn)
         self.tabs.setCornerWidget(corner, Qt.Corner.TopRightCorner)
         self.setCentralWidget(self.tabs)
 
-        # Status bar (FR-UI-07, FR-UI-20)
+        # Status bar segments (FR-UI-07, FR-UI-20): text always carries the meaning.
+        self._st_conn = StatusDot()
+        self._st_mcp = StatusDot()
         self._st_mode = QLabel()
-        self._st_conn = QLabel()
         self._st_threads = QLabel()
-        self._st_mcp = QLabel()
-        for lbl in (self._st_mode, self._st_conn, self._st_threads, self._st_mcp):
-            self.statusBar().addPermanentWidget(lbl)
+        sb = self.statusBar()
+        sb.setSizeGripEnabled(False)
+        for w in (self._st_conn, self._st_mode, self._st_threads, self._st_mcp):
+            sb.addPermanentWidget(w)
 
         self._wire_backend(self.backend)
         self.live_view.help_requested.connect(self.open_help)
         self.live_view.open_settings_requested.connect(self.open_settings)
         self.live_view.activity_changed.connect(lambda active: self._set_tab_dot(0, active))
-        self.exp_view.activity_changed.connect(lambda active: self._set_tab_dot(1, active))
-        self.exp_view.view_live_requested.connect(self._on_view_live)
 
         self.theme_manager.theme_changed.connect(self._on_theme_changed)
         self.translator.language_changed.connect(lambda _: self._retranslate())
         self.theme_manager.set_mode(self.settings.theme)
         self.live_view.set_reduce_motion(self.settings.reduce_motion)
+        self._retranslate_chrome()
         self._refresh_status_bar(connected=False)
 
         self._setup_shortcuts()
 
         if start_backend:
             QTimer.singleShot(0, self.backend.start_backend)
+        # Build the Experiments tab while the user looks at the first frame.
+        QTimer.singleShot(EXPERIMENTS_IDLE_BUILD_MS, self._ensure_exp_view)
 
         if show_tour and not self._qsettings.value("tour_shown", False, type=bool):
             self._qsettings.setValue("tour_shown", True)
             if start_backend:
                 QTimer.singleShot(400, self._show_tour)
+
+    # ── Experiments tab (lazy) ───────────────────────────────────────────────
+
+    @property
+    def exp_view(self):  # type: ignore[no-untyped-def]  # -> ExperimentsView
+        return self._ensure_exp_view()
+
+    @property
+    def exp_view_built(self) -> bool:
+        return self._exp_view is not None
+
+    def _ensure_exp_view(self):  # type: ignore[no-untyped-def]
+        if self._exp_view is None:
+            from nettrainer.gui.views.experiments import ExperimentsView
+
+            view = ExperimentsView(self.backend, self.translator)
+            view.activity_changed.connect(lambda active: self._set_tab_dot(1, active))
+            view.view_live_requested.connect(self._on_view_live)
+            view.apply_theme(self.theme_manager.tokens)
+            self._exp_host_layout.addWidget(view)
+            self._exp_view = view
+            # Long-lived UI objects now exist: move them out of the cyclic GC's
+            # generations so full collections no longer walk them (UI-thread pauses).
+            gc.collect()
+            gc.freeze()
+        return self._exp_view
+
+    def _on_tab_changed(self, index: int) -> None:
+        if index == 1:
+            self._ensure_exp_view()
+
+    # ── Backend wiring ───────────────────────────────────────────────────────
 
     def _create_backend(self) -> TrainerBackend:
         if self.settings.run_mode == "service":
@@ -130,9 +187,9 @@ class MainWindow(QMainWindow):
         backend.ready.connect(self._on_ready)
         backend.snapshot.connect(self.live_view.on_snapshot)
         backend.move_played.connect(self.live_view.on_move)
-        backend.sweep_progress.connect(self.exp_view.on_sweep_progress)
-        backend.run_done.connect(self.exp_view.on_run_done)
-        backend.sweep_done.connect(self.exp_view.on_sweep_done)
+        backend.sweep_progress.connect(lambda e: self.exp_view.on_sweep_progress(e))
+        backend.run_done.connect(lambda e: self.exp_view.on_run_done(e))
+        backend.sweep_done.connect(lambda e: self.exp_view.on_sweep_done(e))
         backend.mcp_status.connect(self._on_mcp_status)
         backend.failed.connect(self._on_error)
         backend.connection_changed.connect(self._refresh_status_bar)
@@ -174,14 +231,22 @@ class MainWindow(QMainWindow):
         self._st_threads.setText(f"{self.translator.tr_text('CPU threads')}: {evt.threads}")
 
     def _on_mcp_status(self, evt: McpStatusEvent) -> None:
-        if not evt.enabled:
-            self._st_mcp.setText(self.translator.tr_text("AI agents: off"))
+        self._mcp_evt = evt
+        self._refresh_mcp_label()
+
+    def _refresh_mcp_label(self) -> None:
+        t, tr = self.theme_manager.tokens, self.translator.tr_text
+        evt = self._mcp_evt
+        if evt is None or not evt.enabled:
+            self._st_mcp.set_state(tr("AI agents: off"), t["status_off"], t["text_muted"])
         elif evt.open_games:
-            self._st_mcp.setText(
-                self.translator.tr_text("AI agents: {count} playing", count=len(evt.open_games))
+            self._st_mcp.set_state(
+                tr("AI agents: {count} playing", count=len(evt.open_games)),
+                t["accent_network"],
+                t["text_muted"],
             )
         else:
-            self._st_mcp.setText(self.translator.tr_text("AI agents: ready"))
+            self._st_mcp.set_state(tr("AI agents: ready"), t["status_ok"], t["text_muted"])
 
     def _on_error(self, evt: ErrorEvent) -> None:
         msg = self.translator.error_text(evt.code, evt.params)
@@ -198,47 +263,73 @@ class MainWindow(QMainWindow):
 
     def _on_view_live(self, run_id: str) -> None:
         self.tabs.setCurrentIndex(0)
-        self.statusBar().showMessage(f"Loaded run {run_id} into Live training.", 4000)
+        self.statusBar().showMessage(
+            self.translator.tr_text("Loaded run {run} into Live training.", run=run_id), 4000
+        )
 
     def _set_tab_dot(self, index: int, active: bool) -> None:
-        base = self.translator.tr_text("Live training" if index == 0 else "Experiments")
-        self.tabs.setTabText(index, f"{base} ●" if active else base)
+        self._tab_active[index] = active
+        t = self.theme_manager.tokens
+        self.tabs.setTabIcon(index, _dot_icon(t["status_ok"]) if active else QIcon())
+        self.tabs.setTabToolTip(index, self.translator.tr_text("Running") if active else "")
 
     def _on_theme_changed(self, tokens: dict[str, str]) -> None:
         self.live_view.apply_theme(tokens)
-        self.exp_view.apply_theme(tokens)
+        if self._exp_view is not None:
+            self._exp_view.apply_theme(tokens)
+        self.settings_btn.setIcon(make_icon("gear", tokens["text_muted"], 18))
+        self.help_btn.setIcon(make_icon("help", tokens["text_muted"], 18))
+        for i, active in enumerate(self._tab_active):
+            self._set_tab_dot(i, active)
+        self._refresh_status_bar(self._connected)
+        self._refresh_mcp_label()
+
+    def _retranslate_chrome(self) -> None:
+        tr = self.translator.tr_text
+        self.setWindowTitle(tr("2048 Net Trainer"))
+        self.tabs.setTabText(0, tr("Live training"))
+        self.tabs.setTabText(1, tr("Experiments"))
+        self.settings_btn.setToolTip(tr("Settings (Ctrl+,)"))
+        self.help_btn.setToolTip(tr("Help & User Guide (F1)"))
 
     def _retranslate(self) -> None:
-        self.setWindowTitle(self.translator.tr_text("2048 Net Trainer"))
-        self.tabs.setTabText(0, self.translator.tr_text("Live training"))
-        self.tabs.setTabText(1, self.translator.tr_text("Experiments"))
+        self._retranslate_chrome()
         self.live_view.retranslate()
-        self.exp_view.retranslate()
+        if self._exp_view is not None:
+            self._exp_view.retranslate()
         self._refresh_status_bar(self._connected)
+        self._refresh_mcp_label()
 
     def _refresh_status_bar(self, connected: bool) -> None:
         self._connected = bool(connected)
-        mode_lbl = self.translator.tr_text(
-            "Local" if self.settings.run_mode == "local" else "Service"
-        )
-        conn_lbl = self.translator.tr_text("Connected" if connected else "Disconnected")
+        t, tr = self.theme_manager.tokens, self.translator.tr_text
+        mode_lbl = tr("Local" if self.settings.run_mode == "local" else "Service")
+        if connected:
+            self._st_conn.set_state(tr("Connected"), t["status_ok"], t["text_muted"])
+        else:
+            self._st_conn.set_state(tr("Disconnected"), t["status_off"], t["text_muted"])
         threads = self.settings.threads or default_threads()
-        self._st_mode.setText(f"{self.translator.tr_text('Run mode')}: {mode_lbl}")
-        self._st_conn.setText(conn_lbl)
-        self._st_threads.setText(f"{self.translator.tr_text('CPU threads')}: {threads}")
+        self._st_mode.setText(f"{tr('Run mode')}: {mode_lbl}")
+        self._st_threads.setText(f"{tr('CPU threads')}: {threads}")
         if not self._st_mcp.text():
-            self._st_mcp.setText(self.translator.tr_text("AI agents: off"))
+            self._refresh_mcp_label()
 
     def open_settings(self) -> None:
+        from nettrainer.gui.views.settings import SettingsDialog
+
         dlg = SettingsDialog(self.settings, self.translator, self)
         dlg.settings_changed.connect(self._apply_settings)
         dlg.exec()
 
     def open_help(self, anchor: str | None = None) -> None:
+        from nettrainer.gui.widgets.tour import HelpDialog
+
         dlg = HelpDialog(self.translator, anchor=anchor, parent=self)
         dlg.exec()
 
     def _show_tour(self) -> None:
+        from nettrainer.gui.widgets.tour import GuidedTourDialog
+
         dlg = GuidedTourDialog(self)
         dlg.exec()
 
@@ -255,7 +346,8 @@ class MainWindow(QMainWindow):
             self.backend = self._create_backend()
             self._wire_backend(self.backend)
             self.live_view.set_backend(self.backend)
-            self.exp_view.set_backend(self.backend)
+            if self._exp_view is not None:
+                self._exp_view.set_backend(self.backend)
             self.backend.start_backend()
         else:
             self.backend.configure(new_settings)

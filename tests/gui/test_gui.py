@@ -55,8 +55,10 @@ def test_mainwindow_starts_and_switches_controls(qtbot: object, lang: str, theme
     assert win.live_view.net3d.hidden_sizes == [24, 12, 8]
 
     # Verify multi-select updates run count in Experiments
-    before_text = win.exp_view.run_count_lbl.text()
-    assert "run" in before_text
+    assert win.exp_view.current_run_count() == 1
+    assert win.exp_view.run_count_lbl.text().startswith("1 ")  # translated "1 run"
+    win.exp_view.lr_grp._buttons[0][0].setChecked(True)  # add a second learning rate
+    assert win.exp_view.current_run_count() == 2
     win.close()
 
 

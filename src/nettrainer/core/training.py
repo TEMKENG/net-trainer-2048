@@ -15,10 +15,26 @@ import torch.nn as nn
 from nettrainer.core.engine import dihedral_symmetries
 from nettrainer.core.model import CPU_DEVICE, Net2048, encode_boards
 
+# The networks here are tiny (<= 4 x 128 units, batches of <= 512). Measured on a
+# 16-core machine, one or two intra-op threads train *faster* than 15 (2.0 ms vs 2.5 ms
+# per step), while extra OpenMP threads spin on every core and starve the UI process.
+# The configured thread count therefore stays an upper bound (FR-CPU-03: "at most").
+INTRA_OP_THREAD_CAP = 2
+
+
+def effective_cpu_threads(threads: int) -> int:
+    """Return the intra-op thread count actually used for ``threads`` configured.
+
+    Example:
+        >>> effective_cpu_threads(15), effective_cpu_threads(1)
+        (2, 1)
+    """
+    return max(1, min(int(threads), INTRA_OP_THREAD_CAP))
+
 
 def set_cpu_threads(threads: int) -> None:
     """Configure PyTorch to use at most ``threads`` CPU threads (FR-CPU-03)."""
-    torch.set_num_threads(max(1, int(threads)))
+    torch.set_num_threads(effective_cpu_threads(threads))
 
 
 def seed_all(seed: int) -> None:

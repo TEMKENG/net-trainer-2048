@@ -8,7 +8,7 @@ from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import QWidget
 
-from nettrainer.gui.theme import LIGHT_TOKENS
+from nettrainer.gui.theme import FONT_FAMILY_QT, LIGHT_TOKENS
 
 
 class ParallelCoordinatesWidget(QWidget):
@@ -24,6 +24,13 @@ class ParallelCoordinatesWidget(QWidget):
         self._selected_id: str | None = None
         self._tokens = dict(LIGHT_TOKENS)
         self._polylines: list[tuple[str, list[QPointF]]] = []
+        self._labels: dict[str, str] = {
+            "empty": "Run an experiment sweep to view parallel coordinates."
+        }
+
+    def set_labels(self, labels: dict[str, str]) -> None:
+        self._labels.update(labels)
+        self.update()
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
         self._tokens = dict(tokens)
@@ -67,7 +74,7 @@ class ParallelCoordinatesWidget(QWidget):
             painter.drawText(
                 self.rect(),
                 Qt.AlignmentFlag.AlignCenter,
-                "Run an experiment sweep to view parallel coordinates.",
+                self._labels["empty"],
             )
             painter.end()
             return
@@ -75,8 +82,12 @@ class ParallelCoordinatesWidget(QWidget):
         metric_key = {"agreement": "val_acc", "loss": "val_loss", "score": "score_mean"}.get(
             self._metric, "val_acc"
         )
-        axes = ["optimizer", "lr", "batch_size", "hidden", metric_key]
-        pad_x, pad_top, pad_bot = 36.0, 26.0, 22.0
+        candidates = ["optimizer", "lr", "batch_size", "hidden", "epochs", "teacher", "depth"]
+        # Constant settings carry no information: drop their axes.
+        axes = [a for a in candidates if len({str(r["config"].get(a)) for r in valid_runs}) > 1] + [
+            metric_key
+        ]
+        pad_x, pad_top, pad_bot = 48.0, 30.0, 22.0
         w = max(10.0, self.width() - 2 * pad_x)
         h = max(10.0, self.height() - pad_top - pad_bot)
         xs = [pad_x + w * i / max(1, len(axes) - 1) for i in range(len(axes))]
@@ -96,18 +107,35 @@ class ParallelCoordinatesWidget(QWidget):
 
         # Draw vertical axes
         painter.setPen(QPen(QColor(self._tokens["border"]), 1))
-        painter.setFont(QFont("Segoe UI", 9))
-        for ax, x in zip(axes, xs, strict=True):
-            painter.drawLine(QPointF(x, pad_top), QPointF(x, pad_top + h))
-            painter.setPen(QColor(self._tokens["text_muted"]))
-            painter.drawText(QRectF(x - 36, 4, 72, 18), Qt.AlignmentFlag.AlignCenter, ax)
+        label_font = QFont(FONT_FAMILY_QT)
+        label_font.setPixelSize(11)
+        label_font.setBold(True)
+        tick_font = QFont(FONT_FAMILY_QT)
+        tick_font.setPixelSize(11)
+        for ax, x, amap in zip(axes, xs, axis_maps, strict=True):
             painter.setPen(QPen(QColor(self._tokens["border"]), 1))
+            painter.drawLine(QPointF(x, pad_top), QPointF(x, pad_top + h))
+            painter.setFont(label_font)
+            painter.setPen(QColor(self._tokens["text_muted"]))
+            painter.drawText(
+                QRectF(x - 60, 4, 120, 18), Qt.AlignmentFlag.AlignCenter, self._labels.get(ax, ax)
+            )
+            if ax != metric_key:  # category tick labels next to the axis
+                painter.setFont(tick_font)
+                for raw, norm in amap.items():
+                    ty = pad_top + h * (1.0 - norm)
+                    painter.drawText(
+                        QRectF(x + 4, ty - 8, 70, 16),
+                        Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                        raw.replace("[", "").replace("]", "").replace(" ", ""),
+                    )
 
         # Draw run lines
         m_vals = [float(r.get(metric_key) or 0.0) for r in valid_runs]
         m_lo, m_hi = min(m_vals), max(m_vals)
         m_span = max(m_hi - m_lo, 1e-9)
 
+        selected_pts: list[QPointF] | None = None
         for r in valid_runs:
             pts: list[QPointF] = []
             for ax, x, amap in zip(axes, xs, axis_maps, strict=True):
@@ -122,17 +150,27 @@ class ParallelCoordinatesWidget(QWidget):
             if self._metric == "loss":
                 score_norm = 1.0 - score_norm
 
-            is_sel = r["id"] == self._selected_id
-            color = (
-                QColor(self._tokens["accent_path"])
-                if is_sel
-                else QColor(self._tokens["accent_network"])
-            )
-            if not is_sel:
-                color.setAlpha(int(60 + 180 * score_norm))
-            painter.setPen(QPen(color, 3.0 if is_sel else 1.5))
+            if r["id"] == self._selected_id:
+                selected_pts = pts
+                continue
+            color = QColor(self._tokens["accent_network"])
+            color.setAlpha(int(50 + 170 * score_norm))
+            painter.setPen(QPen(color, 1.5))
             for i in range(len(pts) - 1):
                 painter.drawLine(pts[i], pts[i + 1])
+
+        if selected_pts is not None:
+            # Selected run: heavy neutral line with a halo (orange is reserved for paths).
+            halo = QColor(self._tokens["surface"])
+            painter.setPen(QPen(halo, 6.0))
+            for i in range(len(selected_pts) - 1):
+                painter.drawLine(selected_pts[i], selected_pts[i + 1])
+            painter.setPen(QPen(QColor(self._tokens["text"]), 2.6))
+            for i in range(len(selected_pts) - 1):
+                painter.drawLine(selected_pts[i], selected_pts[i + 1])
+            painter.setBrush(QColor(self._tokens["text"]))
+            for pt in selected_pts:
+                painter.drawEllipse(pt, 3.5, 3.5)
 
         painter.end()
 
@@ -181,7 +219,9 @@ class HeatmapWidget(QWidget):
         cw = max(24.0, (self.width() - pad_l - 12.0) / len(vals_b))
         ch = max(22.0, (self.height() - pad_t - 12.0) / len(vals_a))
 
-        painter.setFont(QFont("Segoe UI", 9))
+        _f = QFont(FONT_FAMILY_QT)
+        _f.setPixelSize(11)
+        painter.setFont(_f)
         for j, vb in enumerate(vals_b):
             painter.setPen(QColor(self._tokens["text_muted"]))
             painter.drawText(

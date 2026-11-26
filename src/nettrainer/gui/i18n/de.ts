@@ -69,5 +69,119 @@
   <message><source>ERR_STORAGE_NOT_WRITABLE</source><translation>Der Datenordner ist nicht beschreibbar. Das Training läuft im Arbeitsspeicher weiter.</translation></message>
   <message><source>ERR_WORKER_CRASHED</source><translation>Der Trainingsprozess wurde unerwartet beendet. Klicke auf Neustart.</translation></message>
   <message><source>ERR_SWEEP_ERROR</source><translation>Der Experimentlauf konnte nicht gestartet werden. Prüfe den Suchraum.</translation></message>
+  <message><source>+ Layer</source><translation>+ Schicht</translation></message>
+  <message><source>− Layer</source><translation>− Schicht</translation></message>
+  <message><source>0 runs (select at least one value per setting)</source><translation>0 Läufe (pro Einstellung mindestens einen Wert wählen)</translation></message>
+  <message><source>1 run</source><translation>1 Lauf</translation></message>
+  <message><source>{n} runs</source><translation>{n} Läufe</translation></message>
+  <message><source>{formula} = {n} runs</source><translation>{formula} = {n} Läufe</translation></message>
+  <message><source>1. Network predicts a move on the current board.</source><translation>1. Das Netz sagt einen Zug für das aktuelle Brett voraus.</translation></message>
+  <message><source>2. Teacher names the correct move.</source><translation>2. Der Lehrer nennt den richtigen Zug.</translation></message>
+  <message><source>3. Board + label enter the buffer (capacity {buf}).</source><translation>3. Brett + Label kommen in den Puffer (Kapazität {buf}).</translation></message>
+  <message><source>4. Train {s} steps of {b} samples ({opt}, lr={lr}).</source><translation>4. {s} Schritte mit je {b} Beispielen trainieren ({opt}, lr={lr}).</translation></message>
+  <message><source>5. Play the chosen move and spawn a new tile.</source><translation>5. Gewählten Zug spielen und neue Kachel erzeugen.</translation></message>
+  <message><source>3D network</source><translation>3D-Netz</translation></message>
+  <message><source>Add a custom value.</source><translation>Eigenen Wert hinzufügen.</translation></message>
+  <message><source>Adjust training speed from single step to turbo.</source><translation>Trainingsgeschwindigkeit von Einzelschritt bis Turbo einstellen.</translation></message>
+  <message><source>Agreement (%)</source><translation>Übereinstimmung (%)</translation></message>
+  <message><source>Agreement (last 100)</source><translation>Übereinstimmung (letzte 100)</translation></message>
+  <message><source>Agreement is measured before each training step.</source><translation>Die Übereinstimmung wird vor jedem Trainingsschritt gemessen.</translation></message>
+  <message><source>All runs: parallel coordinates</source><translation>Alle Läufe: parallele Koordinaten</translation></message>
+  <message><source>All time</source><translation>Insgesamt</translation></message>
+  <message><source>all time</source><translation>insgesamt</translation></message>
+  <message><source>game</source><translation>Partie</translation></message>
+  <message><source>session</source><translation>Sitzung</translation></message>
+  <message><source>Session</source><translation>Sitzung</translation></message>
+  <message><source>Batch size: how many samples the network learns from per step.</source><translation>Batch-Größe: aus wie vielen Beispielen das Netz pro Schritt lernt.</translation></message>
+  <message><source>Best tile in this game, this session and of all time.</source><translation>Beste Kachel in dieser Partie, dieser Sitzung und insgesamt.</translation></message>
+  <message><source>Board</source><translation>Brett</translation></message>
+  <message><source>Both network and teacher picked {move}.</source><translation>Netz und Lehrer wählten beide {move}.</translation></message>
+  <message><source>Buffer {buf} samples · queue {queue}</source><translation>Puffer {buf} Beispiele · Warteschlange {queue}</translation></message>
+  <message><source>Choose who provides the training labels.</source><translation>Wählen, wer die Trainingslabels liefert.</translation></message>
+  <message><source>Choose whose move is actually played on the board.</source><translation>Wählen, wessen Zug tatsächlich gespielt wird.</translation></message>
+  <message><source>Clear all stored games and all-time records.</source><translation>Alle gespeicherten Partien und Bestwerte löschen.</translation></message>
+  <message><source>Click a run in the table or chart to see its breakdown.</source><translation>Klicke auf einen Lauf in Tabelle oder Diagramm, um die Aufschlüsselung zu sehen.</translation></message>
+  <message><source>Correction</source><translation>Korrektur</translation></message>
+  <message><source>Decision path</source><translation>Entscheidungspfad</translation></message>
+  <message><source>Delete all stored games and reset all-time records?</source><translation>Alle gespeicherten Partien löschen und Bestwerte zurücksetzen?</translation></message>
+  <message><source>Drag to rotate · wheel to zoom · double-click to reset</source><translation>Ziehen zum Drehen · Mausrad zum Zoomen · Doppelklick zum Zurücksetzen</translation></message>
+  <message><source>Effect of each setting</source><translation>Wirkung jeder Einstellung</translation></message>
+  <message><source>Games</source><translation>Partien</translation></message>
+  <message><source>Generating dataset: {done}/{total} · Teacher best tile: {tile}</source><translation>Datensatz wird erzeugt: {done}/{total} · Beste Lehrer-Kachel: {tile}</translation></message>
+  <message><source>Gradient steps executed after every move.</source><translation>Gradientenschritte nach jedem Zug.</translation></message>
+  <message><source>Help &amp; User Guide (F1)</source><translation>Hilfe &amp; Benutzerhandbuch (F1)</translation></message>
+  <message><source>Settings (Ctrl+,)</source><translation>Einstellungen (Strg+,)</translation></message>
+  <message><source>Hit</source><translation>Treffer</translation></message>
+  <message><source>Miss</source><translation>Fehler</translation></message>
+  <message><source>Inactive</source><translation>Inaktiv</translation></message>
+  <message><source>Input · {n} cells</source><translation>Eingabe · {n} Felder</translation></message>
+  <message><source>Layer {i}</source><translation>Schicht {i}</translation></message>
+  <message><source>Layer {i} · {n}</source><translation>Schicht {i} · {n}</translation></message>
+  <message><source>Output · 4 moves</source><translation>Ausgabe · 4 Züge</translation></message>
+  <message><source>Learning rate: how far weights move in one step.</source><translation>Lernrate: wie weit sich Gewichte pro Schritt bewegen.</translation></message>
+  <message><source>Live training is paused while an experiment sweep is running.</source><translation>Das Live-Training pausiert, solange ein Experiment läuft.</translation></message>
+  <message><source>Loaded run {run} into Live training.</source><translation>Lauf {run} ins Live-Training geladen.</translation></message>
+  <message><source>Look-ahead</source><translation>Vorausschau</translation></message>
+  <message><source>Look-ahead moves simulated by the heuristic teacher (1–10).</source><translation>Vom heuristischen Lehrer simulierte Züge (1–10).</translation></message>
+  <message><source>Main effects will appear here once runs finish.</source><translation>Haupteffekte erscheinen, sobald Läufe fertig sind.</translation></message>
+  <message><source>Moves</source><translation>Züge</translation></message>
+  <message><source>Network</source><translation>Netz</translation></message>
+  <message><source>Network activity &amp; prediction</source><translation>Netzaktivität &amp; Vorhersage</translation></message>
+  <message><source>Network wanted {net}, teacher picked {teacher}.</source><translation>Das Netz wollte {net}, der Lehrer wählte {teacher}.</translation></message>
+  <message><source>No finished games yet.</source><translation>Noch keine beendeten Partien.</translation></message>
+  <message><source>Only one configuration was tested; no setting differences.</source><translation>Nur eine Konfiguration getestet; keine Unterschiede.</translation></message>
+  <message><source>Open the user guide for this section.</source><translation>Handbuch zu diesem Bereich öffnen.</translation></message>
+  <message><source>Optimizer rule used to update network weights.</source><translation>Optimierer, der die Gewichte aktualisiert.</translation></message>
+  <message><source>Paused</source><translation>Pausiert</translation></message>
+  <message><source>Starting…</source><translation>Startet…</translation></message>
+  <message><source>Running</source><translation>Läuft</translation></message>
+  <message><source>Play exactly one training move (N).</source><translation>Genau einen Trainingszug spielen (N).</translation></message>
+  <message><source>Played by</source><translation>Gespielt von</translation></message>
+  <message><source>Press Start to begin training.</source><translation>Drücke Start, um das Training zu beginnen.</translation></message>
+  <message><source>Rebuilding the network discards the current weights and starts from zero. Continue?</source><translation>Beim Neuaufbau gehen die aktuellen Gewichte verloren. Fortfahren?</translation></message>
+  <message><source>Reject duplicate boards in buffer</source><translation>Doppelte Bretter im Puffer ablehnen</translation></message>
+  <message><source>Replay buffer capacity: how many recent positions are kept.</source><translation>Pufferkapazität: wie viele letzte Stellungen behalten werden.</translation></message>
+  <message><source>Reset camera (double-click the scene)</source><translation>Kamera zurücksetzen (Doppelklick auf die Szene)</translation></message>
+  <message><source>Run</source><translation>Lauf</translation></message>
+  <message><source>Run an experiment sweep to view parallel coordinates.</source><translation>Starte Experimente, um parallele Koordinaten zu sehen.</translation></message>
+  <message><source>Run table (click a column to sort, click a row for details)</source><translation>Lauftabelle (Spalte klicken zum Sortieren, Zeile für Details)</translation></message>
+  <message><source>Run {run}/{runs} · Epoch {epoch}/{epochs} · Best tile so far: {tile}</source><translation>Lauf {run}/{runs} · Epoche {epoch}/{epochs} · Beste Kachel bisher: {tile}</translation></message>
+  <message><source>Samples</source><translation>Beispiele</translation></message>
+  <message><source>Seed</source><translation>Seed</translation></message>
+  <message><source>Select one or more values on the left and press Start experiments.</source><translation>Links Werte wählen und „Experimente starten“ drücken.</translation></message>
+  <message><source>Set up AI agents</source><translation>KI-Agenten einrichten</translation></message>
+  <message><source>Show the board inside the 3D network tower.</source><translation>Brett im 3D-Netzturm zeigen.</translation></message>
+  <message><source>Show the classic 2D board.</source><translation>Klassisches 2D-Brett zeigen.</translation></message>
+  <message><source>Start or pause live training (Space).</source><translation>Live-Training starten oder pausieren (Leertaste).</translation></message>
+  <message><source>Sweep cancelled: {done}/{total} runs · Best run: {best} · Best tile: {tile}</source><translation>Abgebrochen: {done}/{total} Läufe · Bester Lauf: {best} · Beste Kachel: {tile}</translation></message>
+  <message><source>Sweep finished: {done}/{total} runs · Best run: {best} · Best tile: {tile}</source><translation>Fertig: {done}/{total} Läufe · Bester Lauf: {best} · Beste Kachel: {tile}</translation></message>
+  <message><source>Tile ladder</source><translation>Kachelleiter</translation></message>
+  <message><source>Why this result?</source><translation>Warum dieses Ergebnis?</translation></message>
+  <message><source>Why this result? Mean {mean} → run {run}</source><translation>Warum dieses Ergebnis? Mittel {mean} → Lauf {run}</translation></message>
+  <message><source>Your move: arrow keys, WASD or the buttons.</source><translation>Dein Zug: Pfeiltasten, WASD oder die Knöpfe.</translation></message>
+  <message><source>{agent} played {move}</source><translation>{agent} spielte {move}</translation></message>
+  <message><source>{n} samples per move ({s} × {b})</source><translation>{n} Beispiele pro Zug ({s} × {b})</translation></message>
+  <message><source>Move up (Up arrow or W)</source><translation>Nach oben (Pfeil hoch oder W)</translation></message>
+  <message><source>Move down (Down arrow or S)</source><translation>Nach unten (Pfeil runter oder S)</translation></message>
+  <message><source>Move left (Left arrow or A)</source><translation>Nach links (Pfeil links oder A)</translation></message>
+  <message><source>Move right (Right arrow or D)</source><translation>Nach rechts (Pfeil rechts oder D)</translation></message>
+  <message><source>Up</source><translation>Hoch</translation></message>
+  <message><source>Down</source><translation>Runter</translation></message>
+  <message><source>Left</source><translation>Links</translation></message>
+  <message><source>Right</source><translation>Rechts</translation></message>
+  <message><source>Turbo</source><translation>Turbo</translation></message>
+  <message><source>Fast</source><translation>Schnell</translation></message>
+  <message><source>Normal</source><translation>Normal</translation></message>
+  <message><source>Slow</source><translation>Langsam</translation></message>
+  <message><source>Step by step</source><translation>Schrittweise</translation></message>
+  <message><source>Optimizer</source><translation>Optimierer</translation></message>
+  <message><source>Learning rate</source><translation>Lernrate</translation></message>
+  <message><source>Batch size</source><translation>Batch-Größe</translation></message>
+  <message><source>Steps / move</source><translation>Schritte / Zug</translation></message>
+  <message><source>Buffer size</source><translation>Puffergröße</translation></message>
+  <message><source>Effect</source><translation>Wirkung</translation></message>
+  <message><source>Layers</source><translation>Schichten</translation></message>
+  <message><source>Epochs</source><translation>Epochen</translation></message>
+  <message><source>Heuristic</source><translation>Heuristik</translation></message>
 </context>
 </TS>

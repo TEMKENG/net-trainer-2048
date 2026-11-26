@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMessageBox,
@@ -30,9 +31,27 @@ from nettrainer.core.config import SearchSpace
 from nettrainer.core.messages import RunDoneEvent, SweepDoneEvent, SweepProgressEvent
 from nettrainer.gui.backend import TrainerBackend
 from nettrainer.gui.i18n import Translator
+from nettrainer.gui.theme import LIGHT_TOKENS
 from nettrainer.gui.views.analysis import AnalysisPanel
 from nettrainer.gui.widgets.curve import LearningCurveWidget
 from nettrainer.gui.widgets.parallel import ParallelCoordinatesWidget
+
+_AXIS_LABELS = {
+    "optimizer": "Optimizer",
+    "lr": "Learning rate",
+    "batch_size": "Batch size",
+    "hidden": "Layers",
+    "epochs": "Epochs",
+    "teacher": "Heuristic",
+    "depth": "Look-ahead",
+    "val_acc": "Agreement",
+    "val_loss": "Loss",
+    "score_mean": "Score",
+}
+
+
+def _fmt_value(v: Any) -> str:
+    return ",".join(str(x) for x in v) if isinstance(v, (list, tuple)) else str(v)
 
 
 class _ToggleGroup(QWidget):
@@ -55,15 +74,16 @@ class _ToggleGroup(QWidget):
         layout.setContentsMargins(0, 2, 0, 2)
         layout.setSpacing(4)
 
-        lbl = QLabel(label)
-        lbl.setStyleSheet("font-weight: 600;")
-        layout.addWidget(lbl)
+        self.title_lbl = QLabel(label)
+        self.title_lbl.setProperty("role", "section")
+        layout.addWidget(self.title_lbl)
+        self._label_key = label
 
         self._row = QHBoxLayout()
         self._row.setSpacing(4)
+        self._row.addStretch()  # buttons are inserted before this stretch, in order
         for text, val in options:
             self._add_btn(text, val, text in defaults)
-        self._row.addStretch()
         layout.addLayout(self._row)
 
         self._custom_edit: QLineEdit | None = None
@@ -72,8 +92,9 @@ class _ToggleGroup(QWidget):
             self._custom_edit = QLineEdit()
             self._custom_edit.setPlaceholderText(placeholder)
             add_btn = QPushButton("+")
-            add_btn.setFixedWidth(28)
-            add_btn.setToolTip(f"Add a custom {label.lower()} value.")
+            add_btn.setProperty("variant", "icon")
+            add_btn.setFixedSize(30, 30)
+            self._add_btn_widget = add_btn
             add_btn.clicked.connect(self._on_add_custom)
             custom_row.addWidget(self._custom_edit, 1)
             custom_row.addWidget(add_btn)
@@ -82,6 +103,7 @@ class _ToggleGroup(QWidget):
     def _add_btn(self, text: str, val: Any, checked: bool) -> None:
         btn = QPushButton(text)
         btn.setCheckable(True)
+        btn.setProperty("variant", "pill")
         btn.setChecked(checked)
         btn.toggled.connect(lambda _c: self.changed.emit())
         self._buttons.append((btn, val))
@@ -106,6 +128,12 @@ class _ToggleGroup(QWidget):
         self._custom_edit.clear()
         self.changed.emit()
 
+    def retranslate(self, tr: Any) -> None:
+        self.title_lbl.setText(tr(self._label_key))
+        add = getattr(self, "_add_btn_widget", None)
+        if add is not None:
+            add.setToolTip(tr("Add a custom value."))
+
     def selected_values(self) -> list[Any]:
         return [val for btn, val in self._buttons if btn.isChecked()]
 
@@ -129,22 +157,26 @@ class ExperimentsView(QWidget):
         self._metric = "agreement"
         self._selected_run_id: str | None = None
         self._running = False
+        self._tokens: dict[str, str] = dict(LIGHT_TOKENS)
 
         root = QVBoxLayout(self)
-        root.setContentsMargins(6, 6, 6, 6)
+        root.setContentsMargins(12, 12, 12, 12)
         splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setHandleWidth(10)
         root.addWidget(splitter, 1)
 
         # ---- Left: Search space (FR-UI-10..12) -----------------------------
         left_scroll = QScrollArea()
         left_scroll.setWidgetResizable(True)
-        left_scroll.setMinimumWidth(290)
-        left = QWidget()
+        left_scroll.setMinimumWidth(320)
+        left = QFrame()
+        left.setProperty("card", True)
         ll = QVBoxLayout(left)
-        ll.setSpacing(6)
+        ll.setContentsMargins(16, 14, 16, 14)
+        ll.setSpacing(10)
 
         self._space_title = QLabel(translator.tr_text("Search space"))
-        self._space_title.setStyleSheet("font-size: 14px; font-weight: 700;")
+        self._space_title.setProperty("role", "title")
         ll.addWidget(self._space_title)
 
         self.opt_grp = _ToggleGroup(
@@ -211,12 +243,14 @@ class ExperimentsView(QWidget):
             ll.addWidget(grp)
 
         meta_row = QHBoxLayout()
-        meta_row.addWidget(QLabel("Samples"))
+        self._samples_lbl = QLabel()
+        meta_row.addWidget(self._samples_lbl)
         self.samples_spin = QSpinBox()
         self.samples_spin.setRange(50, 50000)
         self.samples_spin.setValue(3000)
         meta_row.addWidget(self.samples_spin)
-        meta_row.addWidget(QLabel("Seed"))
+        self._seed_lbl = QLabel()
+        meta_row.addWidget(self._seed_lbl)
         self.seed_spin = QSpinBox()
         self.seed_spin.setRange(0, 999999)
         self.seed_spin.setValue(42)
@@ -224,7 +258,7 @@ class ExperimentsView(QWidget):
         ll.addLayout(meta_row)
 
         self.run_count_lbl = QLabel("1 run")
-        self.run_count_lbl.setStyleSheet("font-weight: 600;")
+        self.run_count_lbl.setProperty("role", "headline")
         ll.addWidget(self.run_count_lbl)
 
         btn_row = QHBoxLayout()
@@ -247,18 +281,26 @@ class ExperimentsView(QWidget):
         right_scroll.setWidgetResizable(True)
         right = QWidget()
         rl = QVBoxLayout(right)
-        rl.setSpacing(8)
+        rl.setContentsMargins(0, 0, 4, 0)
+        rl.setSpacing(10)
 
+        status_card = QFrame()
+        status_card.setProperty("card", True)
+        sc = QVBoxLayout(status_card)
+        sc.setContentsMargins(16, 12, 16, 12)
+        sc.setSpacing(8)
         self.header_lbl = QLabel(
-            "Select one or more values on the left and press Start experiments."
+            translator.tr_text("Select one or more values on the left and press Start experiments.")
         )
-        self.header_lbl.setStyleSheet("font-weight: 600;")
-        rl.addWidget(self.header_lbl)
+        self.header_lbl.setProperty("role", "headline")
+        self.header_lbl.setWordWrap(True)
+        sc.addWidget(self.header_lbl)
+        rl.addWidget(status_card)
 
         self.progress_bar = QProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
-        rl.addWidget(self.progress_bar)
+        sc.addWidget(self.progress_bar)
 
         # Metric switch + Export buttons
         mbar = QHBoxLayout()
@@ -270,32 +312,43 @@ class ExperimentsView(QWidget):
         ):
             b = QPushButton(mlabel)
             b.setCheckable(True)
+            b.setProperty("variant", "pill")
             b.setChecked(mkey == "agreement")
             b.clicked.connect(lambda _c=False, mk=mkey: self._set_metric(mk))
             mbar.addWidget(b)
             self._metric_btns[mkey] = b
         mbar.addStretch()
         exp_csv = QPushButton(translator.tr_text("Export CSV"))
+        exp_csv.setProperty("variant", "ghost")
         exp_csv.clicked.connect(self._export_csv)
         exp_json = QPushButton(translator.tr_text("Export JSON"))
+        exp_json.setProperty("variant", "ghost")
         exp_json.clicked.connect(self._export_json)
+        self._exp_csv, self._exp_json = exp_csv, exp_json
         mbar.addWidget(exp_csv)
         mbar.addWidget(exp_json)
         rl.addLayout(mbar)
 
-        self.analysis = AnalysisPanel()
+        self.analysis = AnalysisPanel(translator)
         rl.addWidget(self.analysis)
 
-        rl.addWidget(QLabel("All runs: parallel coordinates"))
+        self._parallel_lbl = QLabel()
+        self._parallel_lbl.setProperty("role", "section")
+        rl.addWidget(self._parallel_lbl)
         self.parallel = ParallelCoordinatesWidget()
         self.parallel.run_selected.connect(self._select_run)
         rl.addWidget(self.parallel)
 
-        rl.addWidget(QLabel("Run table (click a column to sort, click a row for details)"))
+        self._table_lbl = QLabel()
+        self._table_lbl.setProperty("role", "section")
+        rl.addWidget(self._table_lbl)
         self.table = QTableWidget(0, 7)
-        self.table.setHorizontalHeaderLabels(
-            ["Run", "Optimizer", "LR", "Agreement", "Loss", "Score", "Best tile"]
-        )
+        self.table.verticalHeader().setVisible(False)
+        self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.table.setSortingEnabled(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.cellClicked.connect(self._on_table_click)
@@ -307,7 +360,9 @@ class ExperimentsView(QWidget):
         self.detail_box.setProperty("panel", True)
         self.detail_box.setVisible(False)
         dl = QVBoxLayout(self.detail_box)
+        dl.setContentsMargins(16, 12, 16, 12)
         self.detail_lbl = QLabel()
+        self.detail_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.detail_lbl.setWordWrap(True)
         dl.addWidget(self.detail_lbl)
         self.detail_curve = LearningCurveWidget()
@@ -323,7 +378,7 @@ class ExperimentsView(QWidget):
         splitter.setStretchFactor(0, 2)
         splitter.setStretchFactor(1, 3)
 
-        self._update_run_count()
+        self.retranslate()
 
     def set_backend(self, backend: TrainerBackend) -> None:
         self._backend = backend
@@ -334,10 +389,49 @@ class ExperimentsView(QWidget):
         self.detail_curve.set_tokens(tokens)
 
     def retranslate(self) -> None:
-        self._space_title.setText(self._tr.tr_text("Search space"))
-        self.start_btn.setText(self._tr.tr_text("Start experiments"))
-        self.cancel_btn.setText(self._tr.tr_text("Cancel"))
-        self.view_live_btn.setText(self._tr.tr_text("View live"))
+        tr = self._tr.tr_text
+        self._space_title.setText(tr("Search space"))
+        self.start_btn.setText(tr("Start experiments"))
+        self.cancel_btn.setText(tr("Cancel"))
+        self.view_live_btn.setText(tr("View live"))
+        for grp in (
+            self.opt_grp,
+            self.lr_grp,
+            self.bs_grp,
+            self.hidden_grp,
+            self.epochs_grp,
+            self.teacher_grp,
+            self.depth_grp,
+        ):
+            grp.retranslate(tr)
+        self._samples_lbl.setText(tr("Samples"))
+        self._seed_lbl.setText(tr("Seed"))
+        self._parallel_lbl.setText(tr("All runs: parallel coordinates"))
+        self._table_lbl.setText(tr("Run table (click a column to sort, click a row for details)"))
+        self.table.setHorizontalHeaderLabels(
+            [
+                tr(k)
+                for k in (
+                    "Run",
+                    "Optimizer",
+                    "Learning rate",
+                    "Agreement",
+                    "Loss",
+                    "Score",
+                    "Best tile",
+                )
+            ]
+        )
+        for key, btn in self._metric_btns.items():
+            btn.setText(tr({"agreement": "Agreement", "loss": "Loss", "score": "Score"}[key]))
+        self._exp_csv.setText(tr("Export CSV"))
+        self._exp_json.setText(tr("Export JSON"))
+        self.parallel.set_labels(
+            {k: tr(v) for k, v in _AXIS_LABELS.items()}
+            | {"empty": tr("Run an experiment sweep to view parallel coordinates.")}
+        )
+        self._update_run_count()
+        self.analysis.retranslate()
 
     def current_run_count(self) -> int:
         dims = [
@@ -368,12 +462,15 @@ class ExperimentsView(QWidget):
         for d in dims:
             prod *= d
         factors = [str(d) for d in dims if d > 1]
+        tr = self._tr.tr_text
         if prod == 0:
-            self.run_count_lbl.setText("0 runs (select at least one value per setting)")
+            self.run_count_lbl.setText(tr("0 runs (select at least one value per setting)"))
         elif len(factors) >= 2:
-            self.run_count_lbl.setText(f"{' × '.join(factors)} = {prod} runs")
+            self.run_count_lbl.setText(
+                tr("{formula} = {n} runs", formula=" × ".join(factors), n=prod)
+            )
         else:
-            self.run_count_lbl.setText(f"{prod} run{'s' if prod != 1 else ''}")
+            self.run_count_lbl.setText(tr("1 run") if prod == 1 else tr("{n} runs", n=prod))
         self.start_btn.setEnabled(prod > 0 and prod <= 300 and not self._running)
 
     def _start_sweep(self) -> None:
@@ -412,8 +509,12 @@ class ExperimentsView(QWidget):
             pct = int(100 * evt.samples_collected / max(1, evt.total_samples))
             self.progress_bar.setValue(pct)
             self.header_lbl.setText(
-                f"Generating dataset: {evt.samples_collected}/{evt.total_samples} · "
-                f"Teacher best tile: {evt.teacher_best_tile}"
+                self._tr.tr_text(
+                    "Generating dataset: {done}/{total} · Teacher best tile: {tile}",
+                    done=evt.samples_collected,
+                    total=evt.total_samples,
+                    tile=evt.teacher_best_tile,
+                )
             )
         else:
             pct = int(
@@ -423,8 +524,14 @@ class ExperimentsView(QWidget):
             )
             self.progress_bar.setValue(pct)
             self.header_lbl.setText(
-                f"Run {evt.run_index}/{evt.total_runs} · Epoch {evt.epoch}/{evt.total_epochs} · "
-                f"Best tile so far: {evt.best_tile_so_far}"
+                self._tr.tr_text(
+                    "Run {run}/{runs} · Epoch {epoch}/{epochs} · Best tile so far: {tile}",
+                    run=evt.run_index,
+                    runs=evt.total_runs,
+                    epoch=evt.epoch,
+                    epochs=evt.total_epochs,
+                    tile=evt.best_tile_so_far,
+                )
             )
 
     def on_run_done(self, evt: RunDoneEvent) -> None:
@@ -449,9 +556,18 @@ class ExperimentsView(QWidget):
         self._update_run_count()
         self.progress_bar.setValue(100 if evt.status == "done" else self.progress_bar.value())
         self.header_lbl.setText(
-            f"Sweep {evt.status}: {evt.completed_runs}/{evt.total_runs} runs · "
-            f"Best run: {evt.best_run_id or '—'} · Best tile: {evt.best_tile}"
+            self._tr.tr_text(
+                "Sweep finished: {done}/{total} runs · Best run: {best} · Best tile: {tile}"
+                if evt.status == "done"
+                else "Sweep cancelled: {done}/{total} runs · Best run: {best} · Best tile: {tile}",
+                done=evt.completed_runs,
+                total=evt.total_runs,
+                best=evt.best_run_id or "—",
+                tile=evt.best_tile,
+            )
         )
+        if evt.best_run_id:
+            self._select_run(evt.best_run_id)
         self.activity_changed.emit(False)
 
     def _set_metric(self, metric: str) -> None:
@@ -477,7 +593,12 @@ class ExperimentsView(QWidget):
                 str(r.get("best_tile", 0)),
             ]
             for col_idx, txt in enumerate(vals):
-                self.table.setItem(row_idx, col_idx, QTableWidgetItem(txt))
+                item = QTableWidgetItem(txt)
+                if col_idx >= 2:
+                    item.setTextAlignment(
+                        Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+                    )
+                self.table.setItem(row_idx, col_idx, item)
         self.table.setSortingEnabled(True)
 
     def _on_table_click(self, row: int, _col: int) -> None:
@@ -491,8 +612,18 @@ class ExperimentsView(QWidget):
         if run is None:
             return
         self.detail_box.setVisible(True)
+        tr = self._tr.tr_text
+        cfg = run.get("config", {})
+        chips = " &nbsp;·&nbsp; ".join(
+            f"<span style='color:{self._tokens['text_muted']}'>{tr(_AXIS_LABELS.get(k, k))}</span>"
+            f" <b>{_fmt_value(cfg.get(k))}</b>"
+            for k in ("optimizer", "lr", "batch_size", "hidden", "epochs", "teacher", "depth")
+            if k in cfg
+        )
         self.detail_lbl.setText(
-            f"Run {run_id} · {run['config']} · Best tile: {run.get('best_tile', 0)}"
+            f"<div style='font-size:15px;font-weight:600'>{tr('Run')} {run_id}"
+            f" &nbsp;·&nbsp; {tr('Best tile')} {run.get('best_tile', 0)}</div>"
+            f"<div style='margin-top:6px'>{chips}</div>"
         )
         self.detail_curve.show_experiment_curves(self._runs, run_id, self._metric)
         self.analysis.set_data(self._runs, self._metric, run_id)
@@ -542,5 +673,7 @@ class ExperimentsView(QWidget):
         Path(path).write_text(json.dumps(self._runs, indent=2), encoding="utf-8")
 
     def apply_theme(self, tokens: dict[str, str]) -> None:
+        self._tokens = dict(tokens)
         self.parallel.set_tokens(tokens)
+        self.analysis.set_tokens(tokens)
         self.detail_curve.set_tokens(tokens)
