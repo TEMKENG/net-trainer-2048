@@ -695,7 +695,7 @@ Problem: the score grows slowly and says little at a glance. The best tile is wh
 | FR-EXP-03 | The sweep is the cross product of all selected values. The number of runs is shown before the start. The upper limit per sweep is a setting (default 300). |
 | FR-EXP-04 | **Same start for all.** All runs of a sweep use the same seed for initial weights, batch order and test games. Runs with the same layers start from identical weights. |
 | FR-EXP-05 | Runs with the same teacher and look-ahead use the same data set. It is generated once and cached. |
-| FR-EXP-06 | The data set is shuffled and split: 80 % training, 20 % validation. |
+| FR-EXP-06 | The data set is split deterministically: 80 % training, 20 % validation, **grouped by game** so near-identical positions of one game never appear in both parts. Runs also report `val_acc_legal` (most probable *legal* move, as in live agreement). |
 | FR-EXP-07 | One epoch passes once over all training samples, without replacement. |
 | FR-EXP-08 | After each epoch the run records agreement and loss on the validation data and loss on the training data. |
 | FR-EXP-09 | After training, each network plays 5 test games alone. Recorded: mean score, best tile, games won. The win target ends a game as won. |
@@ -800,7 +800,7 @@ Every move plays this sequence. The time it takes follows the speed setting.
 |---|---|
 | FR-CPU-01 | All training and inference runs on the CPU. The app does not use a GPU, even when one is present. |
 | FR-CPU-02 | Only the CPU build of PyTorch is installed and shipped, in the desktop package and in the Docker image. |
-| FR-CPU-03 | Training uses at most "cores minus one" threads, so one core is always free for the UI. A setting can lower the number. |
+| FR-CPU-03 | Training uses at most "cores minus one" threads, so one core is always free for the UI. A setting can lower the number. PyTorch intra-op parallelism is additionally capped at 2 threads, because for these small networks more threads are slower and take CPU from the UI (see docs/performance.md). |
 | FR-CPU-04 | The number of threads is stored with every run, because it affects the run's time. |
 
 ### 4.13 AI agents
@@ -1840,6 +1840,20 @@ Documentation is part of every milestone, not a milestone of its own.
 **Open:**
 
 - Which license does the source code get, if the repository becomes public?
+
+## 19. Learning Lens (added 2026-11)
+
+Regret-aware evaluation of the live network. It is pure measurement; training stays supervised imitation. Details: docs/learning-lens.md.
+
+| ID | Requirement |
+|---|---|
+| FR-LENS-01 | For every heuristic-teacher move the session computes the network move's **regret**: value lost against the teacher's best move, as a share of the best-to-worst spread of legal moves (0 = as good as the teacher). It also computes the teacher margin and the near-tie flag. This happens before training (FR-LIV-01 order unchanged), and the values are sent with the `move` event. |
+| FR-LENS-02 | A fixed, seeded **exam** of positions from games separate from training is labelled once by the reference teacher. The reference is the live heuristic teacher, or *Hold the corner* with look-ahead 2 when a human or agent teaches. The exam is built in the background and cached via `core.storage`. |
+| FR-LENS-03 | The exam is evaluated every 100 moves and at most every 2 s, with legal-move masking. Positions in the replay buffer under any of the 8 symmetries are excluded. Evaluation must not change model, optimizer or RNG state (verified by test). |
+| FR-LENS-04 | A `lens` event (coalescable, latest wins, about 1/s) carries the live rolling statistics and the latest exam result: accuracy, near-tie-aware accuracy, regret, blunder rate, flips and per-phase accuracy. |
+| FR-LENS-05 | The Live tab shows the Lens panel: KPIs, an insight sentence and skills by game phase. The exam accuracy appears as a second series in the progress chart. All text is translated (DE/EN/FR); colours come from theme tokens. |
+
+Event-flow refinements of FR-WS-03 and FR-WS-04 (move pacing at every speed, record pacing with a guaranteed final value) are recorded in docs/adr/0002-event-flow.md.
 
 ## Appendix A: Notes from an earlier prototype
 

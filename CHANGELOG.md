@@ -3,6 +3,57 @@
 All notable changes to **2048 Net Trainer** are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/) and [Conventional Commits](https://www.conventionalcommits.org/).
 
+## [Unreleased]
+
+### Added
+- **Learning Lens**: regret-aware evaluation of what the network really learned. It shows per-move regret against the teacher's own move values and near-tie-aware agreement. A held-out exam of 160 positions is cached, free of leakage under board symmetries, and has no side effects on training. The panel shows exam accuracy, regret, blunders and flips, skills by game phase, and an exam curve in the progress chart. See `docs/learning-lens.md`.
+- New design system ("instrument panel"): neutral surfaces, semantic colours only for meaning, colours only from tokens, styled controls, light and dark palettes with contrast tests, and painted icons, legend, probability bars and tile badges.
+- Live tab redesign: KPI strip, docked control bar, 3D/2D segmented toggle, decision-first right column, expanded learning curve.
+- 3D view:
+  - perspective board with readable tiles;
+  - activations encoded by node size;
+  - glowing decision path and dashed teacher path;
+  - hit/miss badges and struck-out illegal moves;
+  - layer labels anchored on a rail;
+  - the staged firing sequence (FR-VIS-10) now runs on the board the network actually saw.
+- Experiments: effect and Shapley bar charts, readable parallel coordinates (constant axes dropped, neutral selected run), a tidy run table, and run details as key/value chips.
+- `val_acc_legal` metric for sweep runs; `NETTRAINER_SETTINGS_FILE` for hermetic UI settings.
+- Benchmarks (`benchmarks/`), the responsiveness test (`tests/gui/test_responsiveness.py`), event contract tests and design-system tests.
+- Docs: Learning Lens, Performance, Innovation report, ADR 0002 (event flow).
+
+### Changed
+- **Performance** (see `docs/performance.md`):
+  - UI timer lateness during turbo training: mean 204–418 ms (max 1.0 s) → 3.5–12.7 ms (max 40–48 ms).
+  - Pipe drain: up to 1 s → 0.5 ms, with time-budgeted, coalesced dispatch.
+  - Record events: 44–124/s → 3–8/s.
+  - Live training at depth 3 is 2× faster, from a teacher transposition memo (identical values) and at most 2 PyTorch intra-op threads.
+  - Records come from one cached query.
+  - 3D paint is 3× cheaper.
+  - The window appears in 2.6 s instead of 3.1–3.5 s.
+- Move events are paced at 30/s at every speed, and the final move of a game is always sent. Score, length and agreement records are paced at 2/s with a guaranteed final value (ADR 0002).
+- The sweep validation split is grouped by game, so near-identical positions no longer leak between training and validation.
+- The replay buffer trains only once it holds a full batch (FR-LIV-05).
+
+### Fixed
+- The desktop teacher selector had no effect: it sent `teacher_kind`, but the session read only `teacher`.
+- Service mode never enabled Start/Step (no `ready` event). The first snapshot now enables them.
+- The status bar claimed "Connected" after a language change while the backend was down.
+- Event `seq` numbers are now strictly increasing; there were three independent counters before.
+- `StreamHub` could drop critical events for slow clients (FR-WS-04).
+- `mcp_status` now updates when agents connect or disconnect.
+- Experiment toggle buttons appeared in scrambled order.
+- Many UI strings were untranslated.
+- A GUI test read the developer's real settings.
+- Replay-buffer dedup bookkeeping broke when a duplicated board was evicted.
+- The agreement window now resets when the teacher changes.
+
+### Known limitations
+- Theme switch takes 450–750 ms (target 300 ms).
+- Startup takes 2.6 s (target 2 s).
+- 3D paint takes about 13 ms while training.
+- The 60 s responsiveness test still shows rare single ticks above 50 ms.
+- See `docs/performance.md` and `docs/learning-lens.md`.
+
 ## [0.1.0] - Unreleased
 
 ### Added

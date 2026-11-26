@@ -24,6 +24,9 @@ nav:
   - Game Rules: game-rules.md
   - MCP Server: mcp.md
   - User Guide: how-to/user-guide.md
+  - Learning Lens: learning-lens.md
+  - Performance: performance.md
+  - Innovation report: innovation-report.md
   - Decisions (ADRs): adr/0001-decisions.md
   - "ADR 0002: Event flow": adr/0002-event-flow.md
   - Requirements: requirements.md

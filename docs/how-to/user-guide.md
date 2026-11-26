@@ -19,6 +19,18 @@ Drag to rotate, scroll to zoom, and double-click to reset the camera.
 
 In **Teacher**, select **I play**. Use Arrow keys, `W/A/S/D`, or the on-screen buttons. Switch between **3D with network** and **2D board** at any time.
 
+## Learning Lens
+
+The *Learning Lens* panel (right column, under *Last decision*) shows what the network has really learned:
+
+- **Regret** of the last move.
+- **Exam accuracy** on 160 held-out positions (the dashed line in *Progress*).
+- **Blunders.**
+- **Near-ties**: positions where a miss is harmless.
+- **Skills by game phase.**
+
+Details: [Learning Lens](../learning-lens.md).
+
 ## Running experiments
 
 Open the **Experiments** tab, toggle multiple values per setting, verify the cross-product run count, and press **Start experiments**. Compare runs via main effects, parallel coordinates, learning curves, and exact Shapley contributions.

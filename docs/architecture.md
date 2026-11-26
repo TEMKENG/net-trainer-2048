@@ -56,7 +56,8 @@ flowchart BT
   model --> engine
   training --> model
   games --> engine & teacher & storage
-  session --> games & model & training
+  session --> games & model & training & lens
+  lens --> teacher & model & storage
   experiments --> games & training
   worker --> session & experiments & mcpserver
   service --> session & experiments & mcpserver
@@ -75,13 +76,15 @@ These boundaries are enforced in CI by `import-linter` contracts in `pyproject.t
 | Free agent games | `GameManager` in MCP process | MCP tools |
 | Sweeps and runs | Sweep thread | Events and REST |
 | Finished games, moves, sweeps, runs, epochs | SQLite (`nettrainer.sqlite`) | `core.storage` only |
-| Models and datasets | Data folder (`models/`, `data/`) | `core.storage` only |
+| Models, datasets, Learning Lens exams | Data folder (`models/`, `data/`) | `core.storage` only |
 | Window settings (theme, language, geometry) | UI process (`QSettings`) | Local only |
 
 ## 5. Runtime flows
 
 - **Start-up**: UI opens immediately (< 2 s), spawns the worker, waits for `ready`, then enables *Start*.
-- **Heuristic move**: `predict` → `teacher` → `replay buffer + train S×B` → `apply move` → rate-limited `move` event (<= 30/s).
+- **Heuristic move**: `predict` → `teacher` → agreement + Learning Lens regret (before training, FR-LIV-01) → `replay buffer + train S×B` → `apply move` → `move` event (≤ 30/s at every speed; the final move of a game is always sent) → periodic exam evaluation → `lens` event (latest wins, about 1/s).
+- **Event transport** ([ADR 0002](adr/0002-event-flow.md)): one `EventSequencer` per transport stamps strictly increasing `seq`. `LocalBackend` drains the pipe within a 4 ms budget per UI tick and applies `coalesce_events`: only the latest training move per game survives, critical events are never dropped or reordered, human and agent moves are never merged. The `StreamHub` sheds only the oldest non-critical events for slow WebSocket clients.
+- **UI presentation**: the 3D scene receives every move and paints at 30 FPS while animating (60 FPS while dragging; stopped when hidden). Text panels refresh at ≤ 10 Hz and the learning curve at ≤ 5 Hz from the latest event. The firing sequence (FR-VIS-10) runs on `prev_board`; the new board appears in the last stage.
 - **Human / Agent teaching move**: Validate → apply move → emit `move` immediately → precompute next prediction → queue training asynchronously.
 - **Sweep**: Pause live session → generate or load cached dataset → train seeded runs → play 5 test games per run → store results and emit `run_done` / `sweep_done`.
 
@@ -94,7 +97,7 @@ These boundaries are enforced in CI by `import-linter` contracts in `pyproject.t
 ## 7. Files and configuration
 
 Data folder defaults: `%APPDATA%\NetTrainer` (Windows), `~/Library/Application Support/NetTrainer` (macOS), `~/.local/share/NetTrainer` (Linux), `/data` (container).
-Environment overrides: `NETTRAINER_DATA_DIR`, `NETTRAINER_THREADS`, `NETTRAINER_LOG_LEVEL`, `NETTRAINER_MCP_PORT`, `NETTRAINER_MCP_TOKEN`, `NETTRAINER_MCP_HINTS`.
+Environment overrides: `NETTRAINER_DATA_DIR`, `NETTRAINER_SETTINGS_FILE` (UI settings in an INI file; used by tests and benchmarks), `NETTRAINER_THREADS` (upper bound; PyTorch uses at most 2 intra-op threads, see [Performance](performance.md)), `NETTRAINER_LOG_LEVEL`, `NETTRAINER_MCP_PORT`, `NETTRAINER_MCP_TOKEN`, `NETTRAINER_MCP_HINTS`.
 
 ## 8. Failure handling
 
@@ -106,4 +109,8 @@ Environment overrides: `NETTRAINER_DATA_DIR`, `NETTRAINER_THREADS`, `NETTRAINER_
 
 ## 9. Decisions
 
-See [Decisions (ADRs)](adr/0001-decisions.md) for D-01 through D-13.
+See [Decisions (ADRs)](adr/0001-decisions.md) for D-01 through D-13 and [ADR 0002](adr/0002-event-flow.md) for D-14 through D-17 (event sequencing, coalescing, move and record pacing).
+
+## 10. Design system (GUI)
+
+All colours, font sizes, spacing and radii come from `gui/theme.py`. A test rejects colour literals anywhere else. Semantic colours are fixed (FR-VIS-13): blue = network activity and prediction, orange = decision path, green = teacher, red = correction, grey = inactive. The UI accent is neutral ink, so it never competes with network blue. Each colour has a second, non-colour cue (size, line weight, ring, cross or hatching). Every user-visible string goes through the translator; a test checks that every `tr_text` key exists in DE and FR.

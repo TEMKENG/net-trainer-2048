@@ -76,6 +76,8 @@ torch = { index = "pytorch-cpu" }
 line-length = 100
 target-version = "py311"
 src = ["src", "tests"]
+# Ad-hoc measurement scripts (docs/performance.md); kept as recorded, not linted.
+extend-exclude = ["benchmarks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
