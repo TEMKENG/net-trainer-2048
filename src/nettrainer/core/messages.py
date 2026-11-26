@@ -92,6 +92,15 @@ class SnapshotEvent(BaseModel):
     hidden_sizes: list[int] = Field(default_factory=lambda: [32, 16])
 
 
+class MoveLensInfo(BaseModel):
+    """Learning Lens metrics of one move (heuristic teachers only)."""
+
+    regret: float = 0.0
+    margin: float = 1.0
+    near_tie: bool = False
+    soft_agree: bool = False
+
+
 class MoveEvent(BaseModel):
     """Sent after a move is played (rate-limited to 30/s in turbo mode)."""
 
@@ -119,6 +128,7 @@ class MoveEvent(BaseModel):
     stats: MoveStats = Field(default_factory=MoveStats)
     records: RecordSummary = Field(default_factory=RecordSummary)
     new_session_best_tile: bool = False
+    lens: MoveLensInfo | None = None
 
 
 class GameOverEvent(BaseModel):
@@ -214,6 +224,57 @@ class McpStatusEvent(BaseModel):
     teaching_agent: str | None = None
 
 
+class LensCategory(BaseModel):
+    """Exam result for one game-phase category."""
+
+    name: str
+    n: int
+    accuracy: float
+    regret: float
+
+
+class LensExam(BaseModel):
+    """Result of evaluating the network on the held-out exam positions."""
+
+    moves: int
+    n: int
+    excluded: int
+    accuracy: float
+    soft_accuracy: float
+    regret_mean: float
+    blunder_rate: float
+    flips: int
+    categories: list[LensCategory] = Field(default_factory=list)
+
+
+class LensLive(BaseModel):
+    """Rolling regret-aware statistics over the last live moves."""
+
+    n: int = 0
+    regret_mean: float | None = None
+    blunder_rate: float | None = None
+    soft_agreement: float | None = None
+    hard_agreement: float | None = None
+    near_tie_share: float | None = None
+    agreement_on_near_ties: float | None = None
+    agreement_on_sharp: float | None = None
+
+
+class LensEvent(BaseModel):
+    """Learning Lens update (latest wins; at most about once per second)."""
+
+    type: Literal["lens"] = "lens"
+    seq: int = 0
+    status: Literal["off", "building", "ready", "unavailable"] = "off"
+    reference_teacher: str = ""
+    reference_depth: int = 0
+    exam_size: int = 0
+    build_done: int = 0
+    build_total: int = 0
+    live: LensLive = Field(default_factory=LensLive)
+    exam: LensExam | None = None
+
+
 class ErrorEvent(BaseModel):
     """Error notification using error codes so the UI can translate them (FR-I18N-06)."""
 
@@ -255,6 +316,7 @@ EVENT_TYPES: dict[str, type[BaseModel]] = {
     "sweep_done": SweepDoneEvent,
     "mcp_status": McpStatusEvent,
     "error": ErrorEvent,
+    "lens": LensEvent,
 }
 
 
@@ -273,7 +335,7 @@ CRITICAL_EVENT_TYPES: frozenset[str] = frozenset(
 )
 
 # Events where only the latest value matters; a newer one may replace an older one.
-COALESCABLE_EVENT_TYPES: frozenset[str] = frozenset({"move", "sweep_progress"})
+COALESCABLE_EVENT_TYPES: frozenset[str] = frozenset({"move", "sweep_progress", "lens"})
 
 
 def is_critical_event(data: dict[str, Any]) -> bool:
@@ -339,6 +401,11 @@ def coalesce_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         ):
             out[-1] = evt
             continue
+        if etype == "lens":  # latest Lens state wins; it never carries one-off facts
+            for i in range(len(out) - 1, -1, -1):
+                if out[i].get("type") == "lens":
+                    del out[i]
+                    break
         if etype == "snapshot":
             while out and (
                 _is_coalescable_move(out[-1])

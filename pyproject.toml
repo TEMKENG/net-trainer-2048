@@ -139,6 +139,7 @@ forbidden_modules = [
     "nettrainer.core.session",
     "nettrainer.core.experiments",
     "nettrainer.core.analysis",
+    "nettrainer.core.lens",
 ]
 
 [[tool.importlinter.contracts]]
@@ -175,6 +176,7 @@ forbidden_modules = [
     "nettrainer.core.training",
     "nettrainer.core.session",
     "nettrainer.core.experiments",
+    "nettrainer.core.lens",
 ]
 
 [[tool.importlinter.contracts]]
@@ -190,6 +192,7 @@ source_modules = [
     "nettrainer.core.session",
     "nettrainer.core.experiments",
     "nettrainer.core.analysis",
+    "nettrainer.core.lens",
     "nettrainer.core.messages",
     "nettrainer.core.config",
     "nettrainer.worker",

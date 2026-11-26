@@ -183,5 +183,31 @@
   <message><source>Layers</source><translation>Couches</translation></message>
   <message><source>Epochs</source><translation>Époques</translation></message>
   <message><source>Heuristic</source><translation>Heuristique</translation></message>
+  <message><source>Learning Lens</source><translation>Loupe d'apprentissage</translation></message>
+  <message><source>Agreement on clear positions {sharp} vs. near-ties {tie}.</source><translation>Accord sur positions claires {sharp}, sur quasi-égalités {tie}.</translation></message>
+  <message><source>Blunders</source><translation>Gaffes</translation></message>
+  <message><source>Exam accuracy</source><translation>Réussite à l'examen</translation></message>
+  <message><source>Exam after {moves} moves: {soft} as good as the teacher, {flips} answers changed.</source><translation>Examen après {moves} coups : {soft} aussi bon que l'enseignant, {flips} réponses changées.</translation></message>
+  <message><source>Exam regret</source><translation>Regret à l'examen</translation></message>
+  <message><source>Exam unavailable</source><translation>Examen indisponible</translation></message>
+  <message><source>Exam: {n} held-out positions · reference {teacher}, look-ahead {d}</source><translation>Examen : {n} positions réservées · référence {teacher}, anticipation {d}</translation></message>
+  <message><source>Last {n} moves: {hard} exact matches, {soft} as good as the teacher (misses on near-ties are harmless).</source><translation>{n} derniers coups : {hard} identiques, {soft} aussi bons que l'enseignant (les écarts sur quasi-égalités sont sans gravité).</translation></message>
+  <message><source>Learning Lens is off</source><translation>Loupe désactivée</translation></message>
+  <message><source>Live agreement</source><translation>Accord en direct</translation></message>
+  <message><source>Near-ties (live)</source><translation>Quasi-égalités (direct)</translation></message>
+  <message><source>Preparing exam: {done}/{total} positions labelled by {teacher}</source><translation>Préparation de l'examen : {done}/{total} positions notées par {teacher}</translation></message>
+  <message><source>Regret {r}% · near-tie: two moves are almost equal</source><translation>Regret {r}% · quasi-égalité : deux coups se valent presque</translation></message>
+  <message><source>Share of held-out exam positions where the network picks the teacher's move.</source><translation>Part des positions d'examen où le réseau choisit le coup de l'enseignant.</translation></message>
+  <message><source>Skills by game phase (exam)</source><translation>Compétences par phase de jeu (examen)</translation></message>
+  <message><source>The first exam runs after about 100 moves.</source><translation>Le premier examen a lieu après environ 100 coups.</translation></message>
+  <message><source>{n} positions skipped because they are in the training buffer.</source><translation>{n} positions ignorées car présentes dans la mémoire d'entraînement.</translation></message>
+  <message><source>Opening</source><translation>Ouverture</translation></message>
+  <message><source>Midgame</source><translation>Milieu de partie</translation></message>
+  <message><source>Endgame</source><translation>Fin de partie</translation></message>
+  <message><source>Crowded board</source><translation>Plateau encombré</translation></message>
+  <message><source>Exam positions where the network's move is closer to the worst move than to the best.</source><translation>Positions d'examen où le coup du réseau est plus proche du pire coup que du meilleur.</translation></message>
+  <message><source>Live positions where the two best moves are almost equal — a miss there is harmless.</source><translation>Positions où les deux meilleurs coups se valent presque – un écart y est sans gravité.</translation></message>
+  <message><source>Average value the network's move loses, as a share of the gap between the best and the worst move.</source><translation>Perte moyenne du coup du réseau, rapportée à l'écart entre le meilleur et le pire coup.</translation></message>
+  <message><source>Regret {r}% of the gap between best and worst move</source><translation>Regret {r}% de l'écart entre meilleur et pire coup</translation></message>
 </context>
 </TS>

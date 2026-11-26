@@ -41,8 +41,10 @@ def _literal_tr_keys() -> set[str]:
 def _dynamic_keys() -> set[str]:
     from nettrainer.gui.views.experiments import _AXIS_LABELS
     from nettrainer.gui.views.live import DIRECTION_KEYS, speed_label_key
+    from nettrainer.gui.widgets.lens_panel import CATEGORY_KEYS, TEACHER_KEYS
 
     keys = set(DIRECTION_KEYS) | set(_AXIS_LABELS.values())
+    keys |= set(CATEGORY_KEYS.values()) | set(TEACHER_KEYS.values()) | {"Learning Lens"}
     keys |= {speed_label_key(v) for v in (0, 10, 50, 80, 100)}
     return keys
 

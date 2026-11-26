@@ -279,6 +279,24 @@ class SearchSpace(BaseModel):
         )
 
 
+class LensConfig(BaseModel):
+    """Learning Lens settings (regret-aware evaluation on held-out exam positions).
+
+    Example:
+        >>> LensConfig().exam_size
+        160
+    """
+
+    enabled: bool = True
+    exam_size: int = Field(default=160, ge=16, le=2000)
+    exam_seed: int = 2048
+    eval_every_moves: int = Field(default=100, ge=10, le=100000)
+    min_interval_s: float = Field(default=2.0, ge=0.2, le=600.0)
+    # Reference teacher when the live teacher is a human or an AI agent.
+    fallback_teacher: Literal["corner", "score", "space", "playouts"] = "corner"
+    fallback_depth: int = Field(default=2, ge=1, le=10)
+
+
 class SessionConfig(BaseModel):
     """Full configuration for creating a live training session."""
 
@@ -289,6 +307,7 @@ class SessionConfig(BaseModel):
     player: PlayerKind = "teacher"
     speed: float = Field(default=0.5, ge=0.0, le=1.0)
     show_human_prediction: bool = True
+    lens: LensConfig = Field(default_factory=LensConfig)
 
 
 class AppSettings(BaseModel):

@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import QVBoxLayout, QWidget
 
@@ -50,6 +50,10 @@ class LearningCurveWidget(QWidget):
         self._markers: list[tuple[int, float, int]] = []
         self._axis_labels = ("Agreement (%)", "Moves")
         self._pending_runs: tuple[list[dict[str, Any]], str | None, str] | None = None
+        self._exam_points: list[tuple[int, float]] = []
+        self._exam_curve: Any = None
+        self._series_names = ("Live agreement", "Exam accuracy")
+        self._legend: Any = None
         self._plot: Any = None
         self._curve: Any = None
         self._scatter: Any = None
@@ -89,7 +93,8 @@ class LearningCurveWidget(QWidget):
         self._plot.setMinimumHeight(140)
         self._plot.setMenuEnabled(False)
         item = self._plot.getPlotItem()
-        item.setClipToView(True)
+        # Downsampling keeps redraws cheap; clip-to-view is avoided because it breaks
+        # auto-ranging after items are recreated (stale clipped bounds).
         item.setDownsampling(auto=True, mode="peak")
         self._layout.addWidget(self._plot)
         self._make_live_items()
@@ -113,8 +118,26 @@ class LearningCurveWidget(QWidget):
         )
         self._scatter = pg.ScatterPlotItem(size=9, symbol="s", pen=pg.mkPen(t["surface"], width=1))
         self._plot.addItem(self._scatter)
+        # Exam accuracy (Learning Lens): neutral dashed line with dots, drawn on top.
+        self._exam_curve = self._plot.plot(
+            [],
+            [],
+            pen=pg.mkPen(t["text"], width=1.6, style=Qt.PenStyle.DashLine),
+            symbol="o",
+            symbolSize=5,
+            symbolBrush=t["text"],
+            symbolPen=None,
+        )
+        self._curve.opts["name"] = self._series_names[0]
+        self._exam_curve.opts["name"] = self._series_names[1]
+        if self._legend is not None:
+            self._legend.scene() and self._legend.scene().removeItem(self._legend)
+        self._legend = self._plot.getPlotItem().addLegend(offset=(8, 6), labelTextSize="8pt")
+        self._legend.addItem(self._curve, self._series_names[0])
+        self._legend.addItem(self._exam_curve, self._series_names[1])
         self._marker_texts = []
         self._drawn_markers = []
+        self._plot.enableAutoRange(x=True, y=False)
         self._plot.setYRange(0, 100, padding=0.04)
         self._plot.setLabel("left", self._axis_labels[0])
         self._plot.setLabel("bottom", self._axis_labels[1])
@@ -128,6 +151,14 @@ class LearningCurveWidget(QWidget):
         if self._curve is not None:
             self._curve.setPen(pg.mkPen(self._tokens["accent_network"], width=2))
             self._curve.setBrush(qcolor(self._tokens["accent_network"], 38))
+        if self._exam_curve is not None:
+            ink = self._tokens["text"]
+            self._exam_curve.setPen(pg.mkPen(ink, width=1.6, style=Qt.PenStyle.DashLine))
+            self._exam_curve.setSymbolBrush(ink)
+        if self._legend is not None:
+            for _sample, label in self._legend.items:
+                label.setAttr("color", self._tokens["text_muted"])
+                label.setText(label.text)
 
     # ---- Public API ---------------------------------------------------------
 
@@ -162,6 +193,20 @@ class LearningCurveWidget(QWidget):
         self._dirty = True
         self._schedule()
 
+    def set_series_names(self, live: str, exam: str) -> None:
+        """Rename the legend entries in place (no item rebuild, keeps the view range)."""
+        self._series_names = (live, exam)
+        if self._legend is None:
+            return
+        for (_sample, label), name in zip(self._legend.items, self._series_names, strict=False):
+            label.setText(name)
+
+    def set_exam_points(self, points: list[tuple[int, float]]) -> None:
+        """Overlay the Learning Lens exam accuracy (moves, 0..1) on the live curve."""
+        self._exam_points = list(points)
+        self._dirty = True
+        self._schedule()
+
     def flush_now(self) -> None:
         self._redraw.stop()
         self._flush()
@@ -181,6 +226,10 @@ class LearningCurveWidget(QWidget):
 
         self._dirty = False
         self._curve.setData(self._x[: self._n], self._y[: self._n], skipFiniteCheck=True)
+        if self._exam_curve is not None:
+            self._exam_curve.setData(
+                [p[0] for p in self._exam_points], [p[1] * 100.0 for p in self._exam_points]
+            )
         markers = list(self._markers)
         if markers == self._drawn_markers:
             return
@@ -222,6 +271,10 @@ class LearningCurveWidget(QWidget):
         t = self._tokens
         self._plot.clear()
         self._curve = None
+        self._exam_curve = None
+        if self._legend is not None and self._legend.scene() is not None:
+            self._legend.scene().removeItem(self._legend)
+        self._legend = None
         key = "val_loss" if metric == "loss" else "val_acc"
         scale = 100.0 if key == "val_acc" else 1.0
         self._plot.setLabel("left", "Val loss" if key == "val_loss" else "Val agreement (%)")

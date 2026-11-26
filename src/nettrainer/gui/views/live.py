@@ -34,7 +34,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from nettrainer.core.messages import MoveEvent, SnapshotEvent
+from nettrainer.core.messages import LensEvent, MoveEvent, SnapshotEvent
 from nettrainer.gui.backend import TrainerBackend
 from nettrainer.gui.i18n import Translator
 from nettrainer.gui.theme import LIGHT_TOKENS
@@ -50,6 +50,7 @@ from nettrainer.gui.widgets.common import (
     make_icon,
 )
 from nettrainer.gui.widgets.curve import LearningCurveWidget
+from nettrainer.gui.widgets.lens_panel import LearningLensPanel
 from nettrainer.gui.widgets.net3d import Network3DWidget
 from nettrainer.gui.widgets.records import BestTileBar, RecordsPanel, TileLadderWidget
 
@@ -337,7 +338,16 @@ class LiveTrainingView(QWidget):
         self._dec_panel.body_layout.addWidget(self._dec_sentence)
         self.prob_bars = ProbabilityBars()
         self._dec_panel.body_layout.addWidget(self.prob_bars)
+        self._regret_lbl = caption("", "caption")
+        self._regret_lbl.setWordWrap(True)
+        self._dec_panel.body_layout.addWidget(self._regret_lbl)
         rl.addWidget(self._dec_panel)
+
+        # 1b. Learning Lens (regret-aware evaluation on held-out positions)
+        self._lens_panel = self._panel("Learning Lens", "learning-lens", collapsed=False)
+        self.lens_view = LearningLensPanel(self._tr)
+        self._lens_panel.body_layout.addWidget(self.lens_view)
+        rl.addWidget(self._lens_panel)
 
         # 2. Learning progress (expanded: the most informative chart)
         self._prog_panel = self._panel("Progress", "progress", collapsed=False)
@@ -501,6 +511,7 @@ class LiveTrainingView(QWidget):
         self.curve.set_tokens(tokens)
         self.legend.set_tokens(tokens)
         self.prob_bars.set_tokens(tokens)
+        self.lens_view.set_tokens(tokens)
         self.best_tile_bar.set_tokens(tokens)
         self.tile_ladder.set_tokens(tokens)
         for panel, _key in self._panels:
@@ -596,6 +607,8 @@ class LiveTrainingView(QWidget):
         )
         self.prob_bars.set_labels([tr(k) for k in DIRECTION_KEYS])
         self.curve.set_axis_labels(tr("Agreement (%)"), tr("Moves"))
+        self.curve.set_series_names(tr("Live agreement"), tr("Exam accuracy"))
+        self.lens_view.retranslate()
         self.human_bar.retranslate()
         self.records_panel.retranslate()
         self.best_tile_bar.retranslate()
@@ -710,6 +723,10 @@ class LiveTrainingView(QWidget):
         self._apply_panels()
         self.curve.flush_now()
 
+    def on_lens(self, evt: LensEvent) -> None:
+        self.lens_view.on_lens(evt)
+        self.curve.set_exam_points(self.lens_view.history)
+
     # ── Internal helpers ─────────────────────────────────────────────────────
 
     def _update_kpis(self, agreement: float, loss: float, stats: object) -> None:
@@ -742,6 +759,7 @@ class LiveTrainingView(QWidget):
                 tr("Network wanted {net}, teacher picked {teacher}.", net=net_name, teacher=t_name)
             )
         self._verdict.setVisible(True)
+        self._regret_lbl.setText(LearningLensPanel.describe_move(evt.lens, self._tr))
         if evt.agree:
             self._verdict.set_state("✓ " + tr("Hit"), t["accent_teacher"], t["text"])
         else:

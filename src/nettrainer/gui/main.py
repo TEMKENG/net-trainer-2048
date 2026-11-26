@@ -166,6 +166,12 @@ class MainWindow(QMainWindow):
             view.apply_theme(self.theme_manager.tokens)
             self._exp_host_layout.addWidget(view)
             self._exp_view = view
+            # Polish (apply the stylesheet to) every child now, at idle time, instead of
+            # on the first tab switch (otherwise ~0.9 s on that first click).
+            view.ensurePolished()
+            for child in view.findChildren(QWidget):
+                child.ensurePolished()
+            self._exp_host_layout.activate()
             # Long-lived UI objects now exist: move them out of the cyclic GC's
             # generations so full collections no longer walk them (UI-thread pauses).
             gc.collect()
@@ -191,6 +197,7 @@ class MainWindow(QMainWindow):
         backend.run_done.connect(lambda e: self.exp_view.on_run_done(e))
         backend.sweep_done.connect(lambda e: self.exp_view.on_sweep_done(e))
         backend.mcp_status.connect(self._on_mcp_status)
+        backend.lens_updated.connect(self.live_view.on_lens)
         backend.failed.connect(self._on_error)
         backend.connection_changed.connect(self._refresh_status_bar)
 

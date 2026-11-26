@@ -183,5 +183,31 @@
   <message><source>Layers</source><translation>Layers</translation></message>
   <message><source>Epochs</source><translation>Epochs</translation></message>
   <message><source>Heuristic</source><translation>Heuristic</translation></message>
+  <message><source>Learning Lens</source><translation>Learning Lens</translation></message>
+  <message><source>Agreement on clear positions {sharp} vs. near-ties {tie}.</source><translation>Agreement on clear positions {sharp} vs. near-ties {tie}.</translation></message>
+  <message><source>Blunders</source><translation>Blunders</translation></message>
+  <message><source>Exam accuracy</source><translation>Exam accuracy</translation></message>
+  <message><source>Exam after {moves} moves: {soft} as good as the teacher, {flips} answers changed.</source><translation>Exam after {moves} moves: {soft} as good as the teacher, {flips} answers changed.</translation></message>
+  <message><source>Exam regret</source><translation>Exam regret</translation></message>
+  <message><source>Exam unavailable</source><translation>Exam unavailable</translation></message>
+  <message><source>Exam: {n} held-out positions · reference {teacher}, look-ahead {d}</source><translation>Exam: {n} held-out positions · reference {teacher}, look-ahead {d}</translation></message>
+  <message><source>Last {n} moves: {hard} exact matches, {soft} as good as the teacher (misses on near-ties are harmless).</source><translation>Last {n} moves: {hard} exact matches, {soft} as good as the teacher (misses on near-ties are harmless).</translation></message>
+  <message><source>Learning Lens is off</source><translation>Learning Lens is off</translation></message>
+  <message><source>Live agreement</source><translation>Live agreement</translation></message>
+  <message><source>Near-ties (live)</source><translation>Near-ties (live)</translation></message>
+  <message><source>Preparing exam: {done}/{total} positions labelled by {teacher}</source><translation>Preparing exam: {done}/{total} positions labelled by {teacher}</translation></message>
+  <message><source>Regret {r}% · near-tie: two moves are almost equal</source><translation>Regret {r}% · near-tie: two moves are almost equal</translation></message>
+  <message><source>Share of held-out exam positions where the network picks the teacher's move.</source><translation>Share of held-out exam positions where the network picks the teacher's move.</translation></message>
+  <message><source>Skills by game phase (exam)</source><translation>Skills by game phase (exam)</translation></message>
+  <message><source>The first exam runs after about 100 moves.</source><translation>The first exam runs after about 100 moves.</translation></message>
+  <message><source>{n} positions skipped because they are in the training buffer.</source><translation>{n} positions skipped because they are in the training buffer.</translation></message>
+  <message><source>Opening</source><translation>Opening</translation></message>
+  <message><source>Midgame</source><translation>Midgame</translation></message>
+  <message><source>Endgame</source><translation>Endgame</translation></message>
+  <message><source>Crowded board</source><translation>Crowded board</translation></message>
+  <message><source>Exam positions where the network's move is closer to the worst move than to the best.</source><translation>Exam positions where the network's move is closer to the worst move than to the best.</translation></message>
+  <message><source>Live positions where the two best moves are almost equal — a miss there is harmless.</source><translation>Live positions where the two best moves are almost equal — a miss there is harmless.</translation></message>
+  <message><source>Average value the network's move loses, as a share of the gap between the best and the worst move.</source><translation>Average value the network's move loses, as a share of the gap between the best and the worst move.</translation></message>
+  <message><source>Regret {r}% of the gap between best and worst move</source><translation>Regret {r}% of the gap between best and worst move</translation></message>
 </context>
 </TS>

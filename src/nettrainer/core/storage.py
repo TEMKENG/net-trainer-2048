@@ -148,6 +148,10 @@ class Storage:
         """Return the cache file path for a generated teacher dataset."""
         return self.data_dir / "data" / f"{teacher}-{depth}-{samples}-{seed}-{win_target}.npz"
 
+    def exam_path(self, teacher: str, depth: int, size: int, seed: int, version: int) -> Path:
+        """Return the cache file path for a Learning Lens exam set."""
+        return self.data_dir / "data" / f"exam-v{version}-{teacher}-{depth}-{size}-{seed}.npz"
+
     def logs_dir(self) -> Path:
         """Return the structured JSON log folder path."""
         return self.data_dir / "logs"

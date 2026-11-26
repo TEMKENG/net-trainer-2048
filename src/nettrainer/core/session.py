@@ -25,6 +25,7 @@ from nettrainer.core.engine import (
     valid_directions,
 )
 from nettrainer.core.games import GameError, GameManager, GameRecord
+from nettrainer.core.lens import LensController
 from nettrainer.core.messages import (
     BestTileTriple,
     DecisionPath,
@@ -127,6 +128,10 @@ class LiveSession:
         self._teaching_game_id: str | None = None
         self._teaching_agent_name: str | None = None
 
+        # Learning Lens (regret-aware evaluation, docs/learning-lens.md)
+        self.lens = LensController(self.config.lens, storage, self._emit)
+        self.lens.set_reference(self.config.teacher.kind, self.config.teacher.depth)
+
         self._start_new_internal_game()
         self._thread = threading.Thread(
             target=self._loop,
@@ -148,6 +153,9 @@ class LiveSession:
         data = model_obj.model_dump()
         data["seq"] = self._next_seq()
         self._emit_raw(data)
+        if isinstance(model_obj, SnapshotEvent) and getattr(self, "lens", None) is not None:
+            # Clients (re)connecting from a snapshot also get the current Lens state.
+            self._emit(self.lens.snapshot_event())
 
     def _emit_record(self, evt: RecordEvent, game_id: str) -> None:
         """Emit a record event, pacing rapidly repeating score/length/agreement records.
@@ -455,6 +463,7 @@ class LiveSession:
     def close(self) -> None:
         if not self._closed:
             self._closed = True
+            self.lens.close()
             self._send("close")
             self._thread.join(timeout=3.0)
 
@@ -569,6 +578,9 @@ class LiveSession:
             boards, labels = self.buffer.sample(self.config.train.batch_size)
             total_loss += train_batch(self.model, self.optimizer, boards, labels)
         self._last_loss = total_loss / max(1, steps)
+        self.lens.maybe_evaluate(
+            self.model, self.buffer.boards(), self._total_moves, time.monotonic()
+        )
 
     def _do_heuristic_step(self, force_emit: bool = False) -> None:
         if self.current_game is None or self.current_game.status != "playing":
@@ -593,6 +605,9 @@ class LiveSession:
 
         # Agreement computed BEFORE training (FR-LIV-01)
         agree = pred.net_move == teacher_move
+        lens_info = self.lens.observe_move(
+            decision.values, pred.valid, pred.net_move, teacher_move, agree
+        )
         self._agreement_window.append(1 if agree else 0)
         self._total_moves += 1
         self._last_teacher_move = teacher_move
@@ -671,10 +686,14 @@ class LiveSession:
                     ),
                     records=recs,
                     new_session_best_tile=new_session_tile,
+                    lens=lens_info,
                 )
             )
 
         self._last_prediction = pred
+        self.lens.maybe_evaluate(
+            self.model, self.buffer.boards(), self._total_moves, time.monotonic()
+        )
 
         if game.status != "playing":
             self._record_finished_game_ladder(game)
@@ -1041,6 +1060,11 @@ class LiveSession:
             )
         if "depth" in changes:
             self.config.teacher.depth = int(changes["depth"])
+            self.lens.reset_live()
+            self.lens.set_reference(self.config.teacher.kind, self.config.teacher.depth)
+        if "lens_enabled" in changes:
+            self.config.lens.enabled = bool(changes["lens_enabled"])
+            self.lens.set_reference(self.config.teacher.kind, self.config.teacher.depth)
         if "player" in changes:
             self.config.player = changes["player"]
         if "speed" in changes:
@@ -1065,6 +1089,8 @@ class LiveSession:
                 self._train_queue.clear()
                 # Agreement against the old teacher says nothing about the new one.
                 self._agreement_window.clear()
+                self.lens.reset_live()
+                self.lens.set_reference(new_teacher, self.config.teacher.depth)
                 if self.current_game is not None and self.current_game.status == "playing":
                     self.game_manager.end_game(self.current_game.game_id)
                     self._teaching_game_id = None
@@ -1087,6 +1113,8 @@ class LiveSession:
                 self.buffer.clear()
                 self._train_queue.clear()
                 self._agreement_window.clear()
+                self.lens.reset_live()
+                self.lens.reset_exam_history()
                 self._total_moves = 0
                 self._total_games = 0
                 self._session_best_score = 0

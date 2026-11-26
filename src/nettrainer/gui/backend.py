@@ -36,6 +36,7 @@ EVENT_SIGNALS: dict[str, str] = {
     "sweep_done": "sweep_done",
     "mcp_status": "mcp_status",
     "error": "failed",
+    "lens": "lens_updated",
 }
 
 
@@ -57,6 +58,7 @@ class TrainerBackend(QObject):
     run_done = Signal(object)
     sweep_done = Signal(object)
     mcp_status = Signal(object)
+    lens_updated = Signal(object)
     failed = Signal(object)
     connection_changed = Signal(bool)
 

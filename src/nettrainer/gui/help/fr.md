@@ -43,6 +43,18 @@ Modifiez la taille de lot, les étapes par coup, le tampon, le taux d'apprentiss
 Ajoutez ou supprimez des couches cachées (1–4 couches, 2–128 neurones) puis cliquez sur **Reconstruire le réseau**.
 
 <a name="experiments"></a>
+## Loupe d'apprentissage
+
+L'accord seul est une mesure imprécise : dans beaucoup de positions, deux coups se valent presque, et un « écart » n'y coûte rien. La **loupe d'apprentissage** montre ce que le réseau a vraiment appris :
+
+- **Regret** de chaque coup : la valeur perdue par le coup du réseau face au meilleur coup de l'enseignant, rapportée à l'écart entre le meilleur et le pire coup autorisé (0 % = aussi bon que l'enseignant). Il s'affiche sous *Dernière décision*.
+- **Réussite à l'examen** : 160 positions fixes issues de parties séparées, notées une fois par l'enseignant de référence et jamais entraînées. Les positions présentes dans la mémoire d'entraînement (y compris tournées ou miroir) sont ignorées. L'examen a lieu environ tous les 100 coups ; son résultat est la ligne pointillée du graphique *Progrès*.
+- **Gaffes** : positions d'examen où le coup du réseau est plus proche du pire coup que du meilleur.
+- **Quasi-égalités** : positions où les deux meilleurs coups se valent presque. Comparer l'accord sur positions claires et sur quasi-égalités montre si les écarts sont sans gravité.
+- **Compétences par phase de jeu** : réussite pour ouvertures, milieux de partie, fins de partie et plateaux encombrés.
+
+Quand vous enseignez vous-même ou qu'un agent IA enseigne, l'examen utilise *Tenir le coin* (anticipation 2) comme référence.
+
 ## Lancer des expériences
 
 Dans **Expériences**, sélectionnez plusieurs valeurs par paramètre et lancez le produit cartésien avec des poids initiaux identiques.

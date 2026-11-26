@@ -50,6 +50,11 @@ _AXIS_LABELS = {
 }
 
 
+def _short_run_id(run_id: str) -> str:
+    """``sw_c912f4_r005`` → ``r005`` (the sweep prefix is the same for every row)."""
+    return run_id.rsplit("_", 1)[-1] if "_r" in run_id else run_id
+
+
 def _fmt_value(v: Any) -> str:
     return ",".join(str(x) for x in v) if isinstance(v, (list, tuple)) else str(v)
 
@@ -379,6 +384,9 @@ class ExperimentsView(QWidget):
         splitter.setStretchFactor(1, 3)
 
         self.retranslate()
+        # Build the run-detail chart now (this view is created at idle time), so
+        # selecting the best run when a sweep finishes never blocks the UI (~70 ms).
+        self.detail_curve.ensure_plot()
 
     def set_backend(self, backend: TrainerBackend) -> None:
         self._backend = backend
@@ -592,8 +600,12 @@ class ExperimentsView(QWidget):
                 f"{r['score_mean']:.0f}" if r.get("score_mean") is not None else "—",
                 str(r.get("best_tile", 0)),
             ]
+            vals[0] = _short_run_id(r["id"])
             for col_idx, txt in enumerate(vals):
                 item = QTableWidgetItem(txt)
+                if col_idx == 0:
+                    item.setData(Qt.ItemDataRole.UserRole, r["id"])
+                    item.setToolTip(r["id"])
                 if col_idx >= 2:
                     item.setTextAlignment(
                         Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
@@ -604,7 +616,7 @@ class ExperimentsView(QWidget):
     def _on_table_click(self, row: int, _col: int) -> None:
         item = self.table.item(row, 0)
         if item is not None:
-            self._select_run(item.text())
+            self._select_run(str(item.data(Qt.ItemDataRole.UserRole) or item.text()))
 
     def _select_run(self, run_id: str) -> None:
         self._selected_run_id = run_id
@@ -621,7 +633,7 @@ class ExperimentsView(QWidget):
             if k in cfg
         )
         self.detail_lbl.setText(
-            f"<div style='font-size:15px;font-weight:600'>{tr('Run')} {run_id}"
+            f"<div style='font-size:15px;font-weight:600'>{tr('Run')} {_short_run_id(run_id)}"
             f" &nbsp;·&nbsp; {tr('Best tile')} {run.get('best_tile', 0)}</div>"
             f"<div style='margin-top:6px'>{chips}</div>"
         )

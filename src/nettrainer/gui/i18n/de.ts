@@ -183,5 +183,31 @@
   <message><source>Layers</source><translation>Schichten</translation></message>
   <message><source>Epochs</source><translation>Epochen</translation></message>
   <message><source>Heuristic</source><translation>Heuristik</translation></message>
+  <message><source>Learning Lens</source><translation>Lernlupe</translation></message>
+  <message><source>Agreement on clear positions {sharp} vs. near-ties {tie}.</source><translation>Übereinstimmung bei klaren Stellungen {sharp}, bei Fast-Gleichständen {tie}.</translation></message>
+  <message><source>Blunders</source><translation>Patzer</translation></message>
+  <message><source>Exam accuracy</source><translation>Prüfungstreffer</translation></message>
+  <message><source>Exam after {moves} moves: {soft} as good as the teacher, {flips} answers changed.</source><translation>Prüfung nach {moves} Zügen: {soft} so gut wie der Lehrer, {flips} Antworten geändert.</translation></message>
+  <message><source>Exam regret</source><translation>Prüfungs-Bedauern</translation></message>
+  <message><source>Exam unavailable</source><translation>Prüfung nicht verfügbar</translation></message>
+  <message><source>Exam: {n} held-out positions · reference {teacher}, look-ahead {d}</source><translation>Prüfung: {n} zurückgehaltene Stellungen · Referenz {teacher}, Vorausschau {d}</translation></message>
+  <message><source>Last {n} moves: {hard} exact matches, {soft} as good as the teacher (misses on near-ties are harmless).</source><translation>Letzte {n} Züge: {hard} exakte Treffer, {soft} so gut wie der Lehrer (Fehler bei Fast-Gleichstand sind harmlos).</translation></message>
+  <message><source>Learning Lens is off</source><translation>Lernlupe ist aus</translation></message>
+  <message><source>Live agreement</source><translation>Live-Übereinstimmung</translation></message>
+  <message><source>Near-ties (live)</source><translation>Fast-Gleichstände (live)</translation></message>
+  <message><source>Preparing exam: {done}/{total} positions labelled by {teacher}</source><translation>Prüfung wird vorbereitet: {done}/{total} Stellungen von {teacher} bewertet</translation></message>
+  <message><source>Regret {r}% · near-tie: two moves are almost equal</source><translation>Bedauern {r}% · Fast-Gleichstand: zwei Züge sind fast gleich gut</translation></message>
+  <message><source>Share of held-out exam positions where the network picks the teacher's move.</source><translation>Anteil der Prüfungsstellungen, in denen das Netz den Lehrer-Zug wählt.</translation></message>
+  <message><source>Skills by game phase (exam)</source><translation>Fähigkeiten nach Spielphase (Prüfung)</translation></message>
+  <message><source>The first exam runs after about 100 moves.</source><translation>Die erste Prüfung läuft nach etwa 100 Zügen.</translation></message>
+  <message><source>{n} positions skipped because they are in the training buffer.</source><translation>{n} Stellungen übersprungen, da sie im Trainingspuffer liegen.</translation></message>
+  <message><source>Opening</source><translation>Eröffnung</translation></message>
+  <message><source>Midgame</source><translation>Mittelspiel</translation></message>
+  <message><source>Endgame</source><translation>Endspiel</translation></message>
+  <message><source>Crowded board</source><translation>Volles Brett</translation></message>
+  <message><source>Exam positions where the network's move is closer to the worst move than to the best.</source><translation>Prüfungsstellungen, in denen der Netz-Zug näher am schlechtesten als am besten Zug liegt.</translation></message>
+  <message><source>Live positions where the two best moves are almost equal — a miss there is harmless.</source><translation>Live-Stellungen, in denen die zwei besten Züge fast gleich gut sind – ein Fehler dort ist harmlos.</translation></message>
+  <message><source>Average value the network's move loses, as a share of the gap between the best and the worst move.</source><translation>Durchschnittlicher Wertverlust des Netz-Zugs, gemessen an der Spanne zwischen bestem und schlechtestem Zug.</translation></message>
+  <message><source>Regret {r}% of the gap between best and worst move</source><translation>Bedauern {r}% der Spanne zwischen bestem und schlechtestem Zug</translation></message>
 </context>
 </TS>

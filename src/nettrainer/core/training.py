@@ -121,6 +121,10 @@ class ReplayBuffer:
     def __len__(self) -> int:
         return len(self._samples)
 
+    def boards(self) -> list[int]:
+        """Boards currently held (used to exclude trained positions from evaluations)."""
+        return [b for b, _ in self._samples]
+
     def _add_single(self, board: int, move: int) -> bool:
         if self.deduplicate and board in self._seen:
             return False

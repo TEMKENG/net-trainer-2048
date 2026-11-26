@@ -43,6 +43,18 @@ Batchgröße, Schritte pro Zug, Puffergröße, Lernrate und Optimierer lassen si
 Füge verborgene Schichten hinzu oder entferne sie (1–4 Schichten, 2–128 Neuronen) und klicke auf **Netz neu bauen**.
 
 <a name="experiments"></a>
+## Lernlupe
+
+Die Übereinstimmung allein ist ein unscharfes Maß: In vielen Stellungen sind zwei Züge fast gleich gut, ein „Fehler“ kostet dort nichts. Die **Lernlupe** zeigt, was das Netz wirklich gelernt hat:
+
+- **Bedauern** jedes Zugs: wie viel Wert der Netz-Zug gegenüber dem besten Lehrer-Zug verliert, gemessen an der Spanne zwischen bestem und schlechtestem erlaubten Zug (0 % = so gut wie der Lehrer). Es steht unter *Letzte Entscheidung*.
+- **Prüfungstreffer**: 160 feste Stellungen aus separaten Partien, einmal vom Referenzlehrer bewertet und nie trainiert. Stellungen im Trainingspuffer (auch gedreht oder gespiegelt) werden übersprungen. Die Prüfung läuft etwa alle 100 Züge; ihr Ergebnis ist die gestrichelte Linie im Diagramm *Fortschritt*.
+- **Patzer**: Prüfungsstellungen, in denen der Netz-Zug näher am schlechtesten als am besten Zug liegt.
+- **Fast-Gleichstände**: Stellungen, in denen die zwei besten Züge fast gleich gut sind. Der Vergleich der Übereinstimmung bei klaren Stellungen und Fast-Gleichständen zeigt, ob Fehler harmlos sind.
+- **Fähigkeiten nach Spielphase**: Prüfungstreffer für Eröffnung, Mittelspiel, Endspiel und volle Bretter.
+
+Wenn du selbst oder ein KI-Agent lehrt, dient *Ecke halten* (Vorausschau 2) als Referenz.
+
 ## Experimente ausführen
 
 Im Tab **Experimente** wählst du mehrere Werte pro Einstellung. Das Kreuzprodukt aller Kombinationen startet mit identischen Startgewichten.

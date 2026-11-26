@@ -47,6 +47,18 @@ Adjust batch size, steps per move, replay buffer size, learning rate, and optimi
 Add or remove hidden layers (1–4 layers, 2–128 neurons each) and press **Rebuild network**.
 
 <a name="experiments"></a>
+## Learning Lens
+
+Agreement alone is a noisy yardstick: in many positions two moves are almost equally good, so a "miss" there costs nothing. The **Learning Lens** panel shows what the network has really learned:
+
+- **Regret** of each move: how much value the network's move loses compared with the teacher's best move, as a share of the gap between the best and the worst legal move (0 % = as good as the teacher). It is shown under *Last decision*.
+- **Exam accuracy**: a fixed set of 160 positions from separate games, labelled once by the reference teacher and never trained on. Positions that appear in the training buffer (also rotated or mirrored) are skipped. The exam runs about every 100 moves; its result is the dashed line in the *Progress* chart.
+- **Blunders**: exam positions where the network's move is closer to the worst move than to the best one.
+- **Near-ties**: positions where the two best moves are almost equal. Agreement on clear positions versus near-ties tells you whether misses are harmless.
+- **Skills by game phase**: exam accuracy for openings, midgames, endgames and crowded boards.
+
+When you teach yourself or an AI agent teaches, the exam uses *Hold the corner* (look-ahead 2) as the reference.
+
 ## Running experiments
 
 In **Experiments**, toggle one or more values per setting. Every combination becomes one run with identical starting weights and cached teacher data. Press **Start experiments**.
