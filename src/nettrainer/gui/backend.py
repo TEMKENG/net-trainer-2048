@@ -19,6 +19,20 @@ from PySide6.QtWebSockets import QWebSocket
 from nettrainer.core.config import AppSettings, SearchSpace, SessionConfig
 from nettrainer.core.messages import CommandMessage, ErrorEvent, parse_event
 
+# Event type -> TrainerBackend signal name. A test asserts every EVENT_TYPES entry is mapped.
+EVENT_SIGNALS: dict[str, str] = {
+    "ready": "ready",
+    "snapshot": "snapshot",
+    "move": "move_played",
+    "game_over": "game_over",
+    "record": "record_set",
+    "sweep_progress": "sweep_progress",
+    "run_done": "run_done",
+    "sweep_done": "sweep_done",
+    "mcp_status": "mcp_status",
+    "error": "failed",
+}
+
 
 def _worker_bootstrap(conn: Connection, settings_dict: dict[str, Any]) -> None:
     """Entry point executed inside the spawned worker process (keeps UI PyTorch-free)."""
@@ -55,32 +69,19 @@ class TrainerBackend(QObject):
     def load_model(self, path: str) -> None: ...
     def reset_records(self) -> None: ...
 
+    def signal_for(self, event_type: str) -> Any:
+        """Return the Qt signal that carries events of ``event_type`` (or ``None``)."""
+        name = EVENT_SIGNALS.get(event_type)
+        return getattr(self, name) if name is not None else None
+
     def _dispatch_event_dict(self, data: dict[str, Any]) -> None:
         try:
             evt = parse_event(data)
         except ValueError:
             return
-        etype = data.get("type")
-        if etype == "ready":
-            self.ready.emit(evt)
-        elif etype == "snapshot":
-            self.snapshot.emit(evt)
-        elif etype == "move":
-            self.move_played.emit(evt)
-        elif etype == "game_over":
-            self.game_over.emit(evt)
-        elif etype == "record":
-            self.record_set.emit(evt)
-        elif etype == "sweep_progress":
-            self.sweep_progress.emit(evt)
-        elif etype == "run_done":
-            self.run_done.emit(evt)
-        elif etype == "sweep_done":
-            self.sweep_done.emit(evt)
-        elif etype == "mcp_status":
-            self.mcp_status.emit(evt)
-        elif etype == "error":
-            self.failed.emit(evt)
+        signal = self.signal_for(str(data.get("type")))
+        if signal is not None:
+            signal.emit(evt)
 
 
 class LocalBackend(TrainerBackend):

@@ -6,6 +6,7 @@ so the window appears within 2 seconds.
 
 from __future__ import annotations
 
+import os
 import sys
 
 from PySide6.QtCore import QSettings, Qt, QTimer
@@ -34,12 +35,25 @@ from nettrainer.gui.views.settings import SettingsDialog
 from nettrainer.gui.widgets.tour import GuidedTourDialog, HelpDialog
 
 
+def open_app_settings() -> QSettings:
+    """Return the persistent UI settings store.
+
+    ``NETTRAINER_SETTINGS_FILE`` redirects settings to an INI file so tests, benchmarks
+    and screenshot scripts never read or overwrite the user's real preferences.
+    """
+    path = os.environ.get("NETTRAINER_SETTINGS_FILE")
+    if path:
+        return QSettings(path, QSettings.Format.IniFormat)
+    return QSettings("NetTrainer", "2048NetTrainer")
+
+
 class MainWindow(QMainWindow):
     """Two-tab main window with top-right Settings & Help icons and live status bar."""
 
     def __init__(self, start_backend: bool = True, show_tour: bool = True) -> None:
         super().__init__()
-        self._qsettings = QSettings("NetTrainer", "2048NetTrainer")
+        self._qsettings = open_app_settings()
+        self._connected = False
         self.settings = self._load_settings()
 
         self.translator = Translator(self.settings.language)
@@ -200,9 +214,10 @@ class MainWindow(QMainWindow):
         self.tabs.setTabText(1, self.translator.tr_text("Experiments"))
         self.live_view.retranslate()
         self.exp_view.retranslate()
-        self._refresh_status_bar(connected=True)
+        self._refresh_status_bar(self._connected)
 
     def _refresh_status_bar(self, connected: bool) -> None:
+        self._connected = bool(connected)
         mode_lbl = self.translator.tr_text(
             "Local" if self.settings.run_mode == "local" else "Service"
         )
@@ -244,7 +259,7 @@ class MainWindow(QMainWindow):
             self.backend.start_backend()
         else:
             self.backend.configure(new_settings)
-        self._refresh_status_bar(connected=True)
+        self._refresh_status_bar(self._connected)
 
     def _load_settings(self) -> AppSettings:
         raw = self._qsettings.value("app_settings_json", "", type=str)

@@ -417,6 +417,10 @@ class LiveTrainingView(QWidget):
     play_human_direction = handle_human_key
 
     def on_snapshot(self, snap: SnapshotEvent) -> None:
+        if not self._ready:
+            # The service backend has no ``ready`` event: a snapshot proves the
+            # session exists and accepts commands, so enable the controls.
+            self.set_ready()
         self._running = snap.running
         self._sweep_banner.setVisible(snap.paused_for_sweep)
         self._sync_start_button()

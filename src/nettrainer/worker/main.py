@@ -25,6 +25,7 @@ from nettrainer.core.games import GameManager
 from nettrainer.core.messages import (
     CommandMessage,
     ErrorEvent,
+    EventSequencer,
     McpStatusEvent,
     ReadyEvent,
     RecordSummary,
@@ -50,14 +51,13 @@ def run_worker(
 ) -> None:
     """Main loop of the local worker process."""
     send_lock = threading.Lock()
-    seq = 0
+    # Single transport-level sequencer: every event leaving the worker gets a strictly
+    # increasing ``seq`` regardless of which producer (session, sweep, MCP) created it.
+    sequencer = EventSequencer()
 
     def emit(event: dict[str, Any]) -> None:
-        nonlocal seq
         with send_lock:
-            if "seq" not in event or event["seq"] == 0:
-                seq += 1
-                event["seq"] = seq
+            sequencer.stamp(event)
             try:
                 conn.send(event)
             except (BrokenPipeError, EOFError, OSError):
@@ -96,7 +96,18 @@ def run_worker(
     mcp_http: EmbeddedMcpHttpServer | None = None
     sweep_runner = SweepRunner(storage, emit=emit, threads=threads)
 
+    last_mcp_signature: tuple[Any, ...] | None = None
+
+    def _mcp_signature() -> tuple[Any, ...]:
+        open_objs = game_manager.list_open_games()
+        return (
+            mcp_http is not None,
+            tuple(sorted((g.game_id, g.agent_name or "", bool(g.teaching)) for g in open_objs)),
+        )
+
     def emit_mcp_status(port_busy: bool = False) -> None:
+        nonlocal last_mcp_signature
+        last_mcp_signature = _mcp_signature()
         enabled = mcp_http is not None
         open_objs = game_manager.list_open_games()
         open_games = [g.state_dict() for g in open_objs]
@@ -158,6 +169,12 @@ def run_worker(
     try:
         while True:
             try:
+                # Wake up periodically so agent connects/disconnects reach the UI
+                # even when no command arrives (mcp_status freshness).
+                if not conn.poll(0.5):
+                    if mcp_http is not None and _mcp_signature() != last_mcp_signature:
+                        emit_mcp_status()
+                    continue
                 raw = conn.recv()
             except (EOFError, OSError):
                 break

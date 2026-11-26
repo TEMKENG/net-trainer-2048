@@ -99,3 +99,25 @@ def test_local_backend_worker_starts_steps_and_handles_keys(
         win.keyPressEvent(ev)
     finally:
         win.close()
+
+
+def test_snapshot_enables_controls_without_ready_event(qtbot: object) -> None:
+    """Service mode never sends ``ready``; the first snapshot must enable Start/Step."""
+    from nettrainer.core.messages import SnapshotEvent
+
+    win = MainWindow(start_backend=False, show_tour=False)
+    qtbot.addWidget(win)  # type: ignore[attr-defined]
+    assert not win.live_view.start_btn.isEnabled()
+    win.live_view.on_snapshot(SnapshotEvent(session_id="s1"))
+    assert win.live_view.start_btn.isEnabled()
+    assert win.live_view.step_btn.isEnabled()
+    win.close()
+
+
+def test_language_switch_keeps_connection_state(qtbot: object) -> None:
+    """A language switch must not claim 'Connected' while the backend is down."""
+    win = MainWindow(start_backend=False, show_tour=False)
+    qtbot.addWidget(win)  # type: ignore[attr-defined]
+    win.translator.set_language("en")
+    assert win._st_conn.text() == "Disconnected"
+    win.close()

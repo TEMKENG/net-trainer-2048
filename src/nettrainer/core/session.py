@@ -571,6 +571,7 @@ class LiveSession:
             self._emit(
                 MoveEvent(
                     player=game.player,
+                    game_id=game.game_id,
                     board=board_to_list(game.board),
                     prev_board=board_to_list(prev_board),
                     valid=pred.valid,
@@ -658,6 +659,7 @@ class LiveSession:
         self._emit(
             MoveEvent(
                 player="human",
+                game_id=game.game_id,
                 board=board_to_list(game.board),
                 prev_board=board_to_list(prev_board),
                 valid=pred.valid,
@@ -831,6 +833,7 @@ class LiveSession:
                 self._emit(
                     MoveEvent(
                         player="agent",
+                        game_id=game.game_id,
                         agent_name=game.agent_name,
                         note=note,
                         board=board_to_list(game.board),

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -98,6 +99,7 @@ class MoveEvent(BaseModel):
     seq: int = 0
     player: str = "teacher"
     agent_name: str | None = None
+    game_id: str | None = None
     note: str | None = None
     board: list[int]
     prev_board: list[int] = Field(default_factory=list)
@@ -254,6 +256,66 @@ EVENT_TYPES: dict[str, type[BaseModel]] = {
     "mcp_status": McpStatusEvent,
     "error": ErrorEvent,
 }
+
+
+# Events that must never be dropped, coalesced, or reordered (FR-WS-04).
+CRITICAL_EVENT_TYPES: frozenset[str] = frozenset(
+    {
+        "ready",
+        "snapshot",
+        "game_over",
+        "record",
+        "run_done",
+        "sweep_done",
+        "mcp_status",
+        "error",
+    }
+)
+
+# Events where only the latest value matters; a newer one may replace an older one.
+COALESCABLE_EVENT_TYPES: frozenset[str] = frozenset({"move", "sweep_progress"})
+
+
+def is_critical_event(data: dict[str, Any]) -> bool:
+    """Return True if the event dictionary must always be delivered (FR-WS-04).
+
+    Example:
+        >>> is_critical_event({"type": "game_over"}), is_critical_event({"type": "move"})
+        (True, False)
+    """
+    return str(data.get("type")) not in COALESCABLE_EVENT_TYPES
+
+
+class EventSequencer:
+    """Thread-safe monotonic ``seq`` stamping applied once at the transport layer.
+
+    Producers (live session, sweep runner, worker) may use their own counters; the
+    transport (worker pipe or service stream hub) overwrites ``seq`` so that every
+    event a client receives carries a strictly increasing number.
+
+    Example:
+        >>> s = EventSequencer()
+        >>> [s.stamp({"type": "move"})["seq"], s.stamp({"type": "error", "seq": 7})["seq"]]
+        [1, 2]
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._seq = 0
+
+    @property
+    def last(self) -> int:
+        return self._seq
+
+    def next(self) -> int:
+        with self._lock:
+            self._seq += 1
+            return self._seq
+
+    def stamp(self, event: dict[str, Any]) -> dict[str, Any]:
+        """Set ``event["seq"]`` in place to the next number and return the event."""
+        event["seq"] = self.next()
+        return event
 
 
 def parse_event(data: dict[str, Any]) -> BaseModel:
