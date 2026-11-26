@@ -57,3 +57,23 @@ def test_nfr_02_depth_3_latency() -> None:
         times_ms.append((time.perf_counter() - t0) * 1000.0)
         assert res.best_move in res.valid_moves
     assert min(times_ms) < 150.0
+
+
+def test_transposition_memo_is_bit_identical() -> None:
+    """The per-decision memo must not change any teacher value (F1 regret depends on it)."""
+    import random as _random
+
+    from nettrainer.core import teacher as T
+    from nettrainer.core.engine import move_board, new_game_board, step_board
+
+    rng = _random.Random(5)
+    board = new_game_board(rng)
+    for _ in range(25):
+        for heuristic in ("corner", "score", "space"):
+            dec = T.choose_move(board, heuristic, depth=3)
+            for d in dec.valid_moves:
+                nb, g, _ = move_board(board, d)
+                ref = T._chance_node(nb, heuristic, g, 2, 0, 6, None)
+                assert ref == dec.values[d]
+        res = step_board(board, dec.best_move, rng)
+        board = res.board if res.status == "playing" else new_game_board(rng)

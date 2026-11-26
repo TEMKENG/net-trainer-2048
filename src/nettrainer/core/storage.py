@@ -104,6 +104,10 @@ class Storage:
         self.in_memory = in_memory
         self._lock = threading.RLock()
         self.writable = True
+        # Cache for get_records(): valid until a local write or a commit by another
+        # connection (detected via PRAGMA data_version). Keeps records off the hot path.
+        self._records_cache: dict[tuple[Any, ...], dict[str, Any]] = {}
+        self._records_cache_version: int = -1
 
         if not in_memory:
             try:
@@ -148,8 +152,13 @@ class Storage:
         """Return the structured JSON log folder path."""
         return self.data_dir / "logs"
 
+    def _data_version(self) -> int:
+        row = self._conn.execute("PRAGMA data_version").fetchone()
+        return int(row[0]) if row else 0
+
     def _run_write(self, fn: Any) -> Any:
         with self._lock:
+            self._records_cache.clear()
             try:
                 result = fn(self._conn)
                 self._conn.commit()
@@ -375,7 +384,22 @@ class Storage:
             params.append(1 if assisted else 0)
         where = " AND ".join(clauses)
 
+        ladder_tiles = [t for t in TILE_LADDER_VALUES if t <= win_target]
+        cache_key = (player, win_target, agent_name, assisted)
+        ladder_cols = "".join(
+            f", COALESCE(SUM(best_tile >= {int(t)}), 0) AS ladder_{int(t)}" for t in ladder_tiles
+        )
+
         with self._lock:
+            version = self._data_version()
+            if version != self._records_cache_version:
+                self._records_cache.clear()
+                self._records_cache_version = version
+            cached = self._records_cache.get(cache_key)
+            if cached is not None:
+                return {**cached, "tile_ladder": dict(cached["tile_ladder"])}
+
+            # Single aggregate query (was 1 + one COUNT per ladder tile).
             row = self._conn.execute(
                 f"""
                 SELECT
@@ -383,23 +407,28 @@ class Storage:
                     COALESCE(MAX(score), 0) AS best_score,
                     COALESCE(MAX(best_tile), 0) AS best_tile,
                     COALESCE(MAX(moves), 0) AS longest_game,
-                    COALESCE(MAX(best_agreement), 0.0) AS best_agreement
+                    COALESCE(MAX(best_agreement), 0.0) AS best_agreement{ladder_cols}
                 FROM games
                 WHERE {where}
                 """,
                 params,
             ).fetchone()
+            ladder: dict[int, int] = {
+                t: (int(row[f"ladder_{int(t)}"]) if row else 0) for t in ladder_tiles
+            }
+            result = self._records_result(player, agent_name, win_target, assisted, row, ladder)
+            self._records_cache[cache_key] = result
+            return {**result, "tile_ladder": dict(ladder)}
 
-            ladder: dict[int, int] = {}
-            for tile in TILE_LADDER_VALUES:
-                if tile > win_target:
-                    break
-                cnt_row = self._conn.execute(
-                    f"SELECT COUNT(*) AS c FROM games WHERE {where} AND best_tile >= ?",
-                    [*params, tile],
-                ).fetchone()
-                ladder[tile] = int(cnt_row["c"]) if cnt_row else 0
-
+    @staticmethod
+    def _records_result(
+        player: str,
+        agent_name: str | None,
+        win_target: int,
+        assisted: bool | None,
+        row: Any,
+        ladder: dict[int, int],
+    ) -> dict[str, Any]:
         return {
             "player": player,
             "agent_name": agent_name,

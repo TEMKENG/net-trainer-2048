@@ -286,6 +286,72 @@ def is_critical_event(data: dict[str, Any]) -> bool:
     return str(data.get("type")) not in COALESCABLE_EVENT_TYPES
 
 
+_NEVER_COALESCED_PLAYERS = frozenset({"human", "agent"})
+
+
+def _is_coalescable_move(evt: dict[str, Any]) -> bool:
+    return evt.get("type") == "move" and evt.get("player") not in _NEVER_COALESCED_PLAYERS
+
+
+def coalesce_events(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse a batch of events to what a UI frame needs, without losing meaning.
+
+    Binding rules (architecture review, ADR 0002):
+
+    1. Order is preserved; nothing is reordered.
+    2. A training ``move`` replaces the directly preceding ``move`` only if both belong
+       to the same ``game_id`` and no other event lies between them.
+    3. Human and agent moves are never coalesced.
+    4. A ``snapshot`` supersedes directly preceding training moves and snapshots.
+    5. Critical events are never dropped.
+    6. ``new_session_best_tile`` flags of replaced moves are OR-ed into the survivor.
+    7. Consecutive ``sweep_progress`` events of one sweep keep only the latest.
+
+    Example:
+        >>> evs = [{"type": "move", "game_id": "g", "new_session_best_tile": True},
+        ...        {"type": "move", "game_id": "g", "new_session_best_tile": False},
+        ...        {"type": "game_over"}]
+        >>> out = coalesce_events(evs)
+        >>> [e["type"] for e in out], out[0]["new_session_best_tile"]
+        (['move', 'game_over'], True)
+    """
+    out: list[dict[str, Any]] = []
+    for evt in events:
+        etype = evt.get("type")
+        prev = out[-1] if out else None
+        if (
+            prev is not None
+            and _is_coalescable_move(evt)
+            and _is_coalescable_move(prev)
+            and prev.get("game_id") == evt.get("game_id")
+        ):
+            merged = dict(evt)
+            merged["new_session_best_tile"] = bool(prev.get("new_session_best_tile")) or bool(
+                evt.get("new_session_best_tile")
+            )
+            out[-1] = merged
+            continue
+        if (
+            prev is not None
+            and etype == "sweep_progress"
+            and prev.get("type") == "sweep_progress"
+            and prev.get("sweep_id") == evt.get("sweep_id")
+        ):
+            out[-1] = evt
+            continue
+        if etype == "snapshot":
+            while out and (
+                _is_coalescable_move(out[-1])
+                or (
+                    out[-1].get("type") == "snapshot"
+                    and out[-1].get("session_id") == evt.get("session_id")
+                )
+            ):
+                out.pop()
+        out.append(evt)
+    return out
+
+
 class EventSequencer:
     """Thread-safe monotonic ``seq`` stamping applied once at the transport layer.
 

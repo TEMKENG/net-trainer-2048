@@ -50,6 +50,12 @@ from nettrainer.core.training import (
 EventCallback = Callable[[dict[str, Any]], None]
 
 
+# FR-WS-03: at most 30 move events per second at every speed.
+MOVE_EVENT_MIN_INTERVAL = 1.0 / 30.0
+# ADR 0002: repeated session/all-time score, length and agreement records at most 2/s.
+RECORD_MIN_INTERVAL = 0.5
+
+
 class LiveSession:
     """Single-threaded live training session supporting heuristic, human, and agent teachers."""
 
@@ -77,6 +83,11 @@ class LiveSession:
         ] = queue.Queue()
         self._train_queue: deque[tuple[int, int]] = deque()
         self._last_move_emit = 0.0
+        # Record-event pacing (ADR 0002): first record per metric and game is sent at
+        # once, further improvements at most every RECORD_MIN_INTERVAL seconds.
+        self._record_game_id: str | None = None
+        self._record_last_emit: dict[tuple[str, str], float] = {}
+        self._record_pending: dict[tuple[str, str], RecordEvent] = {}
 
         set_cpu_threads(self.config.train.effective_threads())
         seed_all(self.config.train.seed)
@@ -131,9 +142,54 @@ class LiveSession:
         return self._seq
 
     def _emit(self, model_obj: Any) -> None:
+        if isinstance(model_obj, (GameOverEvent, SnapshotEvent)):
+            # Latest paced record values always precede game_over / snapshot.
+            self._flush_pending_records()
         data = model_obj.model_dump()
         data["seq"] = self._next_seq()
         self._emit_raw(data)
+
+    def _emit_record(self, evt: RecordEvent, game_id: str) -> None:
+        """Emit a record event, pacing rapidly repeating score/length/agreement records.
+
+        ``best_tile`` records are rare and always immediate. For the other metrics the
+        first record of each game is immediate; later improvements in the same game are
+        coalesced to at most one event per ``RECORD_MIN_INTERVAL`` and flushed before
+        ``game_over``/``snapshot`` so the final value is never lost (ADR 0002).
+        """
+        if evt.metric == "best_tile":
+            self._emit(evt)
+            return
+        if game_id != self._record_game_id:
+            self._flush_pending_records()
+            self._record_game_id = game_id
+            self._record_last_emit.clear()
+        key = (evt.scope, evt.metric)
+        now = time.monotonic()
+        last = self._record_last_emit.get(key)
+        if last is None or now - last >= RECORD_MIN_INTERVAL:
+            pending = self._record_pending.pop(key, None)
+            if pending is not None:
+                evt = evt.model_copy(update={"old_value": pending.old_value})
+            self._record_last_emit[key] = now
+            self._emit(evt)
+            return
+        pending = self._record_pending.get(key)
+        if pending is not None:
+            evt = evt.model_copy(update={"old_value": pending.old_value})
+        self._record_pending[key] = evt
+
+    def _flush_pending_records(self) -> None:
+        if not self._record_pending:
+            return
+        pending = list(self._record_pending.items())
+        self._record_pending.clear()
+        now = time.monotonic()
+        for key, evt in pending:
+            self._record_last_emit[key] = now
+            data = evt.model_dump()
+            data["seq"] = self._next_seq()
+            self._emit_raw(data)
 
     def _active_player(self) -> str:
         if self.config.teacher.kind == "human":
@@ -216,7 +272,7 @@ class LiveSession:
         if game.score > self._session_best_score:
             old = self._session_best_score
             self._session_best_score = game.score
-            self._emit(
+            self._emit_record(
                 RecordEvent(
                     scope="session",
                     metric="score",
@@ -224,10 +280,11 @@ class LiveSession:
                     new_value=float(game.score),
                     player=player,
                     win_target=target,
-                )
+                ),
+                game.game_id,
             )
             if game.score > int(all_time["best_score"]):
-                self._emit(
+                self._emit_record(
                     RecordEvent(
                         scope="all_time",
                         metric="score",
@@ -235,7 +292,8 @@ class LiveSession:
                         new_value=float(game.score),
                         player=player,
                         win_target=target,
-                    )
+                    ),
+                    game.game_id,
                 )
 
         # Best tile
@@ -244,7 +302,7 @@ class LiveSession:
             old_bt = self._session_best_tile
             self._session_best_tile = bt
             new_session_tile = old_bt > 0
-            self._emit(
+            self._emit_record(
                 RecordEvent(
                     scope="session",
                     metric="best_tile",
@@ -252,10 +310,11 @@ class LiveSession:
                     new_value=float(bt),
                     player=player,
                     win_target=target,
-                )
+                ),
+                game.game_id,
             )
             if bt > int(all_time["best_tile"]):
-                self._emit(
+                self._emit_record(
                     RecordEvent(
                         scope="all_time",
                         metric="best_tile",
@@ -263,14 +322,15 @@ class LiveSession:
                         new_value=float(bt),
                         player=player,
                         win_target=target,
-                    )
+                    ),
+                    game.game_id,
                 )
 
         # Longest game
         if game.moves > self._session_longest_game:
             old_m = self._session_longest_game
             self._session_longest_game = game.moves
-            self._emit(
+            self._emit_record(
                 RecordEvent(
                     scope="session",
                     metric="longest_game",
@@ -278,7 +338,8 @@ class LiveSession:
                     new_value=float(game.moves),
                     player=player,
                     win_target=target,
-                )
+                ),
+                game.game_id,
             )
 
         # Agreement (only meaningful after at least 20 moves)
@@ -286,7 +347,7 @@ class LiveSession:
             old_a = self._session_best_agreement
             self._session_best_agreement = agreement
             game.best_agreement = agreement
-            self._emit(
+            self._emit_record(
                 RecordEvent(
                     scope="session",
                     metric="agreement",
@@ -294,7 +355,8 @@ class LiveSession:
                     new_value=agreement,
                     player=player,
                     win_target=target,
-                )
+                ),
+                game.game_id,
             )
 
         return new_session_tile
@@ -556,10 +618,16 @@ class LiveSession:
         agreement = self._current_agreement()
         new_session_tile = self._check_and_emit_records(game, agreement)
 
-        # Rate-limit move events to 30/s in turbo mode (FR-WS-03)
+        # Rate-limit move events to 30/s at every speed (FR-WS-03). The final move of a
+        # game and moves reaching a new best tile are always sent, so the UI never
+        # shows a stale board next to game_over.
         now = time.monotonic()
-        is_turbo = self.config.speed >= 0.95
-        should_emit = force_emit or (not is_turbo) or ((now - self._last_move_emit) >= (1.0 / 30.0))
+        should_emit = (
+            force_emit
+            or game.status != "playing"
+            or new_session_tile
+            or (now - self._last_move_emit) >= MOVE_EVENT_MIN_INTERVAL
+        )
 
         if should_emit:
             self._last_move_emit = now

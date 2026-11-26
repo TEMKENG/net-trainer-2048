@@ -9,6 +9,7 @@ from __future__ import annotations
 import importlib
 import json
 import multiprocessing
+import time
 from multiprocessing.connection import Connection
 from typing import Any
 
@@ -17,7 +18,11 @@ from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequ
 from PySide6.QtWebSockets import QWebSocket
 
 from nettrainer.core.config import AppSettings, SearchSpace, SessionConfig
-from nettrainer.core.messages import CommandMessage, ErrorEvent, parse_event
+from nettrainer.core.messages import CommandMessage, ErrorEvent, coalesce_events, parse_event
+
+# Pipe drain budget per UI tick (NFR-UI-04: no UI task above 10 ms).
+DRAIN_BUDGET_S = 0.004
+DRAIN_MAX_EVENTS = 500
 
 # Event type -> TrainerBackend signal name. A test asserts every EVENT_TYPES entry is mapped.
 EVENT_SIGNALS: dict[str, str] = {
@@ -68,6 +73,9 @@ class TrainerBackend(QObject):
     def set_agents_allowed(self, allowed: bool) -> None: ...
     def load_model(self, path: str) -> None: ...
     def reset_records(self) -> None: ...
+
+    events_received = 0
+    events_dispatched = 0
 
     def signal_for(self, event_type: str) -> Any:
         """Return the Qt signal that carries events of ``event_type`` (or ``None``)."""
@@ -142,22 +150,38 @@ class LocalBackend(TrainerBackend):
             self.failed.emit(ErrorEvent(code="WORKER_CRASHED"))
 
     def _poll_pipe(self) -> None:
+        """Drain the pipe within a fixed time budget and render once per frame.
+
+        Everything readable within ``DRAIN_BUDGET_S`` is read, then coalesced with
+        :func:`coalesce_events` (latest training move per game, critical events always
+        kept in order) before dispatch. Leftovers are read on the next tick, never
+        discarded. Previously up to 20 events were each fully rendered per tick, which
+        built a backlog of stale moves and blocked the UI thread for up to a second.
+        """
         if self._conn is None:
             return
-        processed = 0
-        # Keep each UI tick well below 10 ms (NFR-UI-04)
-        while processed < 20:
+        batch: list[dict[str, Any]] = []
+        deadline = time.perf_counter() + DRAIN_BUDGET_S
+        while len(batch) < DRAIN_MAX_EVENTS:
             try:
                 if not self._conn.poll(0):
                     break
-                data = self._conn.recv()
+                batch.append(self._conn.recv())
             except (EOFError, BrokenPipeError, OSError):
                 self._poll_timer.stop()
+                self._dispatch_batch(batch)
                 self.connection_changed.emit(False)
                 self.failed.emit(ErrorEvent(code="WORKER_CRASHED"))
                 return
+            if time.perf_counter() >= deadline:
+                break
+        self._dispatch_batch(batch)
+
+    def _dispatch_batch(self, batch: list[dict[str, Any]]) -> None:
+        self.events_received += len(batch)
+        for data in coalesce_events(batch):
+            self.events_dispatched += 1
             self._dispatch_event_dict(data)
-            processed += 1
 
     def configure(self, settings: AppSettings) -> None:
         self._settings = settings

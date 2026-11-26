@@ -15,3 +15,4 @@ Key decisions from section 3.9 of the requirements:
 - **D-11**: The MCP server is a thin adapter over `core`, supporting stdio and Streamable HTTP.
 - **D-12**: Games are addressed by `game_id`, surviving disconnects and supporting stateless MCP revisions.
 - **D-13**: The UI process never imports PyTorch, keeping startup under 2 seconds.
+- **D-14 – D-17**: Single event sequencer, shared coalescing rules, move pacing and record pacing — see [ADR 0002](0002-event-flow.md).

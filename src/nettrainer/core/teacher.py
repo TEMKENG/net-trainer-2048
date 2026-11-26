@@ -8,6 +8,8 @@ from __future__ import annotations
 import random
 from dataclasses import dataclass
 
+import numpy as np
+
 from nettrainer.core.engine import (
     count_empty,
     empty_cells,
@@ -38,28 +40,28 @@ _CELL_WEIGHTS: list[float] = [0.0] * 16
 for _rank, _cell in enumerate(_SNAKE_INDICES):
     _CELL_WEIGHTS[_cell] = 0.25**_rank
 
-_ROW_CORNER_TABLES: tuple[tuple[float, ...], ...] = tuple(
-    tuple(
-        sum(
-            (0.0 if ((row >> (c * 4)) & 0xF) == 0 else (1 << ((row >> (c * 4)) & 0xF)))
-            * _CELL_WEIGHTS[r * 4 + c]
-            for c in range(4)
-        )
-        for row in range(65536)
-    )
-    for r in range(4)
-)
 
-_ROW_SMOOTH_H: tuple[int, ...] = tuple(
-    abs((row & 0xF) - ((row >> 4) & 0xF))
-    + abs(((row >> 4) & 0xF) - ((row >> 8) & 0xF))
-    + abs(((row >> 8) & 0xF) - ((row >> 12) & 0xF))
-    for row in range(65536)
-)
+def _build_row_tables() -> tuple[tuple[tuple[float, ...], ...], tuple[int, ...], tuple[int, ...]]:
+    """Build the 65536-entry per-row lookup tables with NumPy (was ~0.7 s in pure Python).
 
-_ROW_MAX_EXP: tuple[int, ...] = tuple(
-    max(row & 0xF, (row >> 4) & 0xF, (row >> 8) & 0xF, (row >> 12) & 0xF) for row in range(65536)
-)
+    Terms are added in the same order as the former ``sum(...)`` so every float is
+    bit-identical to the previous pure-Python tables.
+    """
+    rows = np.arange(65536, dtype=np.int64)
+    nibs = [(rows >> (c * 4)) & 0xF for c in range(4)]
+    tile_vals = [np.where(n == 0, 0.0, np.left_shift(1, n).astype(np.float64)) for n in nibs]
+    corner: list[tuple[float, ...]] = []
+    for r in range(4):
+        acc = np.zeros(65536, dtype=np.float64)
+        for c in range(4):
+            acc = acc + tile_vals[c] * _CELL_WEIGHTS[r * 4 + c]
+        corner.append(tuple(acc.tolist()))
+    smooth = np.abs(nibs[0] - nibs[1]) + np.abs(nibs[1] - nibs[2]) + np.abs(nibs[2] - nibs[3])
+    max_exp = np.maximum(np.maximum(nibs[0], nibs[1]), np.maximum(nibs[2], nibs[3]))
+    return tuple(corner), tuple(smooth.tolist()), tuple(max_exp.tolist())
+
+
+_ROW_CORNER_TABLES, _ROW_SMOOTH_H, _ROW_MAX_EXP = _build_row_tables()
 
 
 @dataclass(slots=True)
@@ -173,6 +175,7 @@ def _chance_node(
     full_moves_left: int,
     greedy_moves: int,
     max_empty_samples: int,
+    memo: dict[tuple[int, int, int], float] | None = None,
 ) -> float:
     """Expectimax chance node averaging over spawned 2 (90%) and 4 (10%) tiles."""
     empties = empty_cells(board)
@@ -190,8 +193,12 @@ def _chance_node(
         shift = cell * 4
         b2 = board | (1 << shift)
         b4 = board | (2 << shift)
-        v2 = _max_node(b2, heuristic, gained, full_moves_left, greedy_moves, max_empty_samples)
-        v4 = _max_node(b4, heuristic, gained, full_moves_left, greedy_moves, max_empty_samples)
+        v2 = _max_node(
+            b2, heuristic, gained, full_moves_left, greedy_moves, max_empty_samples, memo
+        )
+        v4 = _max_node(
+            b4, heuristic, gained, full_moves_left, greedy_moves, max_empty_samples, memo
+        )
         total += 0.9 * v2 + 0.1 * v4
     return total / len(sampled)
 
@@ -203,8 +210,19 @@ def _max_node(
     full_moves_left: int,
     greedy_moves: int,
     max_empty_samples: int,
+    memo: dict[tuple[int, int, int], float] | None = None,
 ) -> float:
-    """Expectimax max node picking the best follow-up move."""
+    """Expectimax max node picking the best follow-up move.
+
+    ``memo`` is a per-decision transposition table. The node value is a pure function
+    of ``(board, full_moves_left)`` (plus ``gained`` for the score heuristic, the only
+    one that reads it), so cached values are bit-identical to recomputed ones.
+    """
+    key = (board, full_moves_left, gained if heuristic == "score" else 0)
+    if memo is not None:
+        cached = memo.get(key)
+        if cached is not None:
+            return cached
     best = -1e18
     any_valid = False
     for d in range(4):
@@ -216,6 +234,12 @@ def _max_node(
         if full_moves_left <= 1:
             if greedy_moves > 0:
                 val = _greedy_rollout(nb, heuristic, ng, greedy_moves)
+            elif memo is not None:
+                leaf_key = (nb, 0, ng if heuristic == "score" else -1)
+                leaf = memo.get(leaf_key)
+                if leaf is None:
+                    leaf = memo[leaf_key] = _evaluate_leaf(nb, heuristic, ng)
+                val = leaf
             else:
                 val = _evaluate_leaf(nb, heuristic, ng)
         else:
@@ -226,11 +250,14 @@ def _max_node(
                 full_moves_left - 1,
                 greedy_moves,
                 max_empty_samples,
+                memo,
             )
         if val > best:
             best = val
     if not any_valid:
-        return _evaluate_leaf(board, heuristic, gained) - 1000.0
+        best = _evaluate_leaf(board, heuristic, gained) - 1000.0
+    if memo is not None:
+        memo[key] = best
     return best
 
 
@@ -309,6 +336,7 @@ def choose_move(
         full_depth = min(depth, 3)
         greedy_moves = max(0, depth - 3)
         max_empty_samples = 3 if depth >= 4 else 6
+        memo: dict[tuple[int, int, int], float] = {}
         for d in vdirs:
             nb, g, _ = move_board(board, d)
             if full_depth == 1:
@@ -324,6 +352,7 @@ def choose_move(
                     full_depth - 1,
                     greedy_moves,
                     max_empty_samples,
+                    memo,
                 )
 
     best_move = vdirs[0]
