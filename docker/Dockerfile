@@ -1,6 +1,6 @@
 # Multi-stage CPU-only service image (section 13, DOC-01..09)
 # Base images are pinned to Python 3.12-slim; update digests during release automation.
-FROM python:3.12-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.6.14 /uv /bin/uv
 
 WORKDIR /app
@@ -9,7 +9,7 @@ RUN uv sync --frozen --no-dev --extra service
 COPY src ./src
 RUN uv sync --frozen --no-dev --extra service
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 RUN useradd --create-home --uid 10001 app \
     && mkdir -p /data \
     && chown -R app:app /data
