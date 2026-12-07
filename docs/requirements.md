@@ -1,5 +1,7 @@
 # 2048 Net Trainer: Requirements
 
+> **Historical baseline specification (~35k tokens).** Current as-built architecture and refinements live in [Architecture](architecture.md), [ADR 0002: Event flow](adr/0002-event-flow.md), [Learning Lens](learning-lens.md), and [MCP Server](mcp.md). Automated coding agents should **stop reading here** unless verifying a specific `FR-*` / `NFR-*` clause by ID.
+
 
 
 ## 1. What we are building

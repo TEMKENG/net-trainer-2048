@@ -1,77 +1,30 @@
 # Learning Lens
 
-The Learning Lens measures what the network has *really* learned. It does not just count how often the network copies the teacher. It is pure measurement and does not change training: the learning method stays supervised imitation learning.
+Pure, side-effect-free evaluation of what the network has learned beyond raw teacher agreement. Supervised imitation training remains completely unchanged (verified bit-identical weights with Lens on vs. off).
 
 ![Live training with the Learning Lens panel](images/live-training-light.png)
 
-## Why
+## 1. Metrics and Motivation
 
-"Agreement" (the share of moves where the network picks the teacher's move) is the only learning signal the app showed before. It misleads in three ways:
+Raw live agreement conflates harmless near-ties (~38 % of default exam positions have top-2 moves within 5 % of the legal value spread), replay-buffer memorization, and phase-specific weaknesses. Learning Lens reuses `TeacherDecision.values` across all four directions:
 
-1. **Near-ties.** In many positions two moves are almost equally good. With the default teacher (*Hold the corner*, look-ahead 3), the two best moves differ by less than 5 % of the best-to-worst spread in **38 % of the exam positions**. A "miss" there costs nothing, and a miss in a sharp position can lose the game. Agreement counts both the same.
-2. **Memorisation.** Live agreement is measured on positions that the replay buffer may already contain.
-3. **One number.** It hides *which* skills the network has, such as openings versus crowded end positions.
-
-The teacher already computes a value for every move (`TeacherDecision.values`). Before, these values were thrown away after choosing the best move. The Lens uses them.
-
-## What you see
-
-| Element | Meaning |
+| Metric | Definition |
 |---|---|
-| **Regret** (in *Last decision*) | Value the network's move loses against the teacher's best move, as a share of the spread between the best and the worst legal move. 0 % = as good as the teacher. Illegal or worst move = 100 %. |
-| **Exam accuracy** | Share of held-out exam positions where the network picks the teacher's move (legal moves only). Also drawn as the dashed line in the *Progress* chart, next to live agreement. |
-| **Exam regret** | Mean regret on the exam. |
-| **Blunders** | Exam positions with regret above 50 %: the move is closer to the worst move than to the best. |
-| **Near-ties (live)** | Share of the last 100 live positions whose two best moves are within 5 % of the spread. |
-| **Insight sentence** | Exact matches against "as good as the teacher" (near-tie aware), agreement on clear positions against near-ties, exam flips, and skipped positions. |
-| **Skills by game phase** | Exam accuracy for *opening* (max tile ≤ 64), *midgame* (128–256), *endgame* (≥ 512) and *crowded board* (≤ 3 empty cells). |
+| **Regret** | `(best - selected) / (best - worst)` over **legal** teacher move values (`0 %` = optimal, `100 %` = worst legal or illegal move). |
+| **Near-ties (live)** | Share of last 100 live boards where top-2 legal moves differ by `< 5 %` of `(best - worst)`. |
+| **Exam accuracy & regret** | Legal-move agreement and mean regret on the held-out 160-board exam (dashed curve in *Progress*). |
+| **Blunders & Flips** | Exam boards with regret `> 50 %`; count of exam predictions changed since the previous evaluation (spikes signal forgetting). |
+| **Skills by phase** | Exam accuracy split into *opening* (max tile ≤ 64), *midgame* (128–256), *endgame* (≥ 512), and *crowded* (≤ 3 empty cells). |
 
-**Example from a real 75 s turbo session (corner, look-ahead 3, 2,600 moves):**
-- Exact matches: 50 %.
-- Agreement on clear positions: 72 %.
-- Agreement on near-ties: 49 %.
-- Exam: 48 % accuracy, 16 % blunders.
-- By game phase: openings 57 %, crowded boards 33 %.
+## 2. Held-Out Exam & Leakage Guard
 
-So the network has learned the clear cases first and still struggles on full boards. The plain agreement number cannot show either of these.
+- **Generation & Cache:** 160 boards (40/phase) from separate seeded games (`depth-1 corner` + 10 % random moves), labeled once by the active heuristic teacher (or fallback `corner` depth 2 during human/MCP teaching). Built asynchronously in the worker and cached via `core.storage` as `data/exam-v2-<teacher>-<depth>-<size>-<seed>.npz` (bump `EXAM_VERSION` in `core/lens.py` whenever exam positions or labels change).
+- **Zero Leakage & Zero Side Effects:** Any exam board matching the replay buffer under any of the **8 board symmetries** is excluded from scoring (skipped count displayed). Evaluation runs under `torch.no_grad()`, preserves train/eval state, touches no RNG, and runs every 100 moves (min interval 2.0 s, ~1 ms batched forward pass).
 
-## The exam
+## 3. Module Boundaries & Config (`SessionConfig.lens`)
 
-- **160 positions** (configurable), 40 per game phase. They come from games that are **separate from training**: a seeded mixed policy (depth-1 corner teacher with 10 % random moves).
-- **Labelled once** by the reference teacher, with all four move values. The reference is the live heuristic teacher and look-ahead. When a human or an AI agent teaches, the reference is *Hold the corner* with look-ahead 2.
-- **Built in a background thread** in the worker (about 6 s at look-ahead 3). It is cached as `data/exam-v2-<teacher>-<depth>-<size>-<seed>.npz` through `core.storage`, so later sessions load it instantly.
-- **No leakage.** Exam positions found in the replay buffer under any of the 8 board symmetries are skipped. The skipped count is shown.
-- **No side effects.** Evaluation runs under `torch.no_grad`, restores train/eval mode and uses no random number generator. A test verifies that training with the Lens on and off gives bit-identical weights.
-- **Pacing.** The exam is evaluated every 100 moves and at most every 2 s, in one batched forward pass (about 1 ms). "Flips" counts exam answers that changed since the previous exam. A spike after a teacher switch shows forgetting.
-
-## Architecture
-
-```text
-core/lens.py      pure maths (regret, margin, categories, canonical boards),
-                  ExamSet build/cache/evaluate, LensTracker, LensController
-core/session.py   observe_move() after the agreement check (FR-LIV-01 order unchanged),
-                  maybe_evaluate() after each step; emits LensEvent (latest wins)
-core/messages.py  MoveLensInfo (on MoveEvent), LensEvent, LensExam, LensLive
-gui/widgets/lens_panel.py   renders LensEvent only (no torch, no core internals)
-```
-
-- **Event classification.** `lens` is a *coalescable* event: only the latest is delivered, and it is never critical (see [ADR 0002](adr/0002-event-flow.md)).
-- **Both backends.** The worker and the service send it automatically, because it travels through the session's normal `emit`.
-- **GUI boundary.** The import-linter contracts forbid the GUI and the MCP server from importing `core.lens`.
-
-## Configuration (`SessionConfig.lens`)
-
-| Field | Default | Meaning |
-|---|---|---|
-| `enabled` | `true` | Turn the Lens on or off. Live update key: `lens_enabled`. |
-| `exam_size` | `160` | Number of exam positions. |
-| `exam_seed` | `2048` | Seed for the exam games. |
-| `eval_every_moves` | `100` | Exam cadence in moves. |
-| `min_interval_s` | `2.0` | Minimum seconds between exams. |
-| `fallback_teacher`, `fallback_depth` | `corner`, `2` | Reference teacher when a human or an AI agent teaches. |
-
-## Known limitations
-
-- **Late games inflate near-ties.** Near-ties are measured against the per-position best-to-worst spread. In late-game positions the corner heuristic's worst move (giving up the corner) is catastrophic, so the spread is large and many live positions count as near-ties (live: about 90 %; exam: 38 %). A per-teacher calibrated scale is in the backlog.
-- **Exam phases depend on the generator.** The exam uses a cheap generator policy, so "endgame" means a max tile ≥ 512, not ≥ 2048.
-- **No MCP access yet.** MCP agents cannot take the exam yet. This is deferred by the architecture review and is in the backlog.
+- `core/lens.py`: regret/margin math, canonical symmetry hashing, `ExamSet`, `LensTracker`, `LensController`.
+- `core/session.py`: calls `observe_move()` before gradient steps (FR-LIV-01) and `maybe_evaluate()` post-step.
+- `core/messages.py` & `gui/widgets/lens_panel.py`: `MoveLensInfo` + coalescable non-critical `LensEvent` ([ADR 0002](adr/0002-event-flow.md)); GUI and MCP never import `core.lens`.
+- **Defaults:** `enabled=true` (live key `lens_enabled`), `exam_size=160`, `exam_seed=2048`, `eval_every_moves=100`, `min_interval_s=2.0`, `fallback_teacher="corner"`, `fallback_depth=2`.
+- **Known limits:** Late-game corner-loss spread inflates live near-tie share (~90 % live vs. 38 % exam); generator defines endgame as max tile ≥ 512; MCP exam tools are deferred to backlog.
