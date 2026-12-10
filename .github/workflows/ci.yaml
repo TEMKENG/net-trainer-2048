@@ -26,6 +26,10 @@ jobs:
       - name: Translation completeness check (FR-I18N-07)
         run: |
           uv run python -c "from nettrainer.gui.i18n import check_missing_translations; m = check_missing_translations(); assert not m, f'Missing translations: {m}'"
+      - name: Index & ICM documentation checks
+        run: |
+          uv run python scripts/build_index.py --check
+          uv run python scripts/check_docs.py
       - name: Strict documentation build (DOCS-14)
         run: uv run mkdocs build --strict
 

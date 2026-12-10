@@ -1,0 +1,5 @@
+#!/usr/bin/env sh
+set -eu
+
+python scripts/build_index.py --check
+python scripts/check_docs.py

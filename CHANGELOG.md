@@ -6,6 +6,8 @@ This project follows [Semantic Versioning](https://semver.org/) and [Conventiona
 ## [Unreleased]
 
 ### Added
+- **GitHub Pages documentation**: automated MkDocs build & deploy workflow (`.github/workflows/pages.yaml`) on `main` and `develop`.
+- **Agent-optimized repository tooling**: generated symbol index (`src/INDEX.md` via `scripts/build_index.py`), targeted test selector (`scripts/affected_tests.py`), area `CONTEXT.md` contracts, `.gitattributes`, `.githooks/pre-commit`, and repository skills under `.claude/skills/`.
 - **Learning Lens**: regret-aware evaluation of what the network really learned. It shows per-move regret against the teacher's own move values and near-tie-aware agreement. A held-out exam of 160 positions is cached, free of leakage under board symmetries, and has no side effects on training. The panel shows exam accuracy, regret, blunders and flips, skills by game phase, and an exam curve in the progress chart. See `docs/learning-lens.md`.
 - New design system ("instrument panel"): neutral surfaces, semantic colours only for meaning, colours only from tokens, styled controls, light and dark palettes with contrast tests, and painted icons, legend, probability bars and tile badges.
 - Live tab redesign: KPI strip, docked control bar, 3D/2D segmented toggle, decision-first right column, expanded learning curve.
@@ -22,6 +24,7 @@ This project follows [Semantic Versioning](https://semver.org/) and [Conventiona
 - Docs: Learning Lens, Performance, Innovation report, ADR 0002 (event flow).
 
 ### Changed
+- Decomposed oversized source modules (`core/session/`, `gui/views/_live_panels.py`, `mcpserver/schemas.py`, `gui/widgets/_net3d_math.py`) into focused `<= 30 KB` modules without changing behavior.
 - **Performance** (see `docs/performance.md`):
   - UI timer lateness during turbo training: mean 204–418 ms (max 1.0 s) → 3.5–12.7 ms (max 40–48 ms).
   - Pipe drain: up to 1 s → 0.5 ms, with time-budgeted, coalesced dispatch.

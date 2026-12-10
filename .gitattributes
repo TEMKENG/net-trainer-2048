@@ -1,0 +1,4 @@
+# Bei Merge-Konflikt in generierten Dateien: Quellteile lösen, dann neu bauen.
+src/INDEX.md text eol=lf -diff linguist-generated=true
+uv.lock -diff linguist-generated=true
+.githooks/* text eol=lf
