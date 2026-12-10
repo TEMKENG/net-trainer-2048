@@ -46,7 +46,7 @@ jobs:
           enable-cache: true
       - run: uv sync --frozen --extra service --group dev
       - name: Run core, service, and MCP tests with coverage
-        run: uv run pytest -p no:pytestqt tests/core tests/service tests/mcpserver tests/test_contracts.py tests/test_event_flow.py --cov=nettrainer.core
+        run: uv run pytest -p no:pytest-qt tests/core tests/service tests/mcpserver tests/test_contracts.py tests/test_event_flow.py --cov=nettrainer.core
 
   gui-tests:
     runs-on: ubuntu-latest

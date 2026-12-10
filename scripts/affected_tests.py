@@ -127,7 +127,7 @@ def main() -> int:
     if has_gui:
         flags.extend(["-m", '"not slow"'])
     else:
-        flags.extend(["-p", "no:pytestqt"])
+        flags.extend(["-p", "no:pytest-qt"])
 
     cmd = f"uv run pytest {' '.join(flags)} {' '.join(selected)}"
     if "--list" in sys.argv[1:]:

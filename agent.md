@@ -9,12 +9,12 @@ Vier-Prozess-Grenzen (`uv run lint-imports`): **GUI** (`gui/`, kein Torch) · **
 
 | Aufgabe | Lesen (nur das) | Prüfen |
 |---|---|---|
-| 2048-Engine, Teacher, MLP & Training | [docs/game-rules.md](docs/game-rules.md), `src/nettrainer/core/{engine,teacher,model,training}.py` | `uv run pytest -q -x -p no:pytestqt tests/core` |
-| LiveSession, Events, Coalescing & Pacing | [docs/adr/0002-event-flow.md](docs/adr/0002-event-flow.md), `src/nettrainer/core/session/*.py`, `core/messages.py`, `worker/main.py`, `service/stream.py`, `gui/backend.py` | `uv run pytest -q -x -p no:pytestqt tests/test_event_flow.py tests/test_contracts.py` |
-| Learning Lens (Regret & Exam) | [docs/learning-lens.md](docs/learning-lens.md), `src/nettrainer/core/lens.py`, `gui/widgets/lens_panel.py` | `uv run pytest -q -x -p no:pytestqt tests/core/test_lens.py` |
-| SQLite, Sweeps & Analyse | [docs/architecture.md](docs/architecture.md), `src/nettrainer/core/{storage,experiments,analysis,games}.py` | `uv run pytest -q -x -p no:pytestqt tests/core/test_storage_experiments_analysis.py` |
+| 2048-Engine, Teacher, MLP & Training | [docs/game-rules.md](docs/game-rules.md), `src/nettrainer/core/{engine,teacher,model,training}.py` | `uv run pytest -q -x -p no:pytest-qt tests/core` |
+| LiveSession, Events, Coalescing & Pacing | [docs/adr/0002-event-flow.md](docs/adr/0002-event-flow.md), `src/nettrainer/core/session/*.py`, `core/messages.py`, `worker/main.py`, `service/stream.py`, `gui/backend.py` | `uv run pytest -q -x -p no:pytest-qt tests/test_event_flow.py tests/test_contracts.py` |
+| Learning Lens (Regret & Exam) | [docs/learning-lens.md](docs/learning-lens.md), `src/nettrainer/core/lens.py`, `gui/widgets/lens_panel.py` | `uv run pytest -q -x -p no:pytest-qt tests/core/test_lens.py` |
+| SQLite, Sweeps & Analyse | [docs/architecture.md](docs/architecture.md), `src/nettrainer/core/{storage,experiments,analysis,games}.py` | `uv run pytest -q -x -p no:pytest-qt tests/core/test_storage_experiments_analysis.py` |
 | PySide6-GUI, 3D-Netz, Theme & i18n | [docs/architecture.md](docs/architecture.md), `src/nettrainer/gui/theme.py`, betroffene Datei in `gui/{views,widgets,i18n}/` | `QT_QPA_PLATFORM=offscreen uv run pytest -q -x tests/gui -m "not slow"` |
-| FastAPI-Service & MCP (stdio/HTTP) | [docs/mcp.md](docs/mcp.md), `src/nettrainer/service/*.py`, `src/nettrainer/mcpserver/*.py` | `uv run pytest -q -x -p no:pytestqt tests/service tests/mcpserver` |
+| FastAPI-Service & MCP (stdio/HTTP) | [docs/mcp.md](docs/mcp.md), `src/nettrainer/service/*.py`, `src/nettrainer/mcpserver/*.py` | `uv run pytest -q -x -p no:pytest-qt tests/service tests/mcpserver` |
 | MkDocs & GitHub Pages | [docs/CONTEXT.md](docs/CONTEXT.md), `mkdocs.yml`, `.github/workflows/pages.yaml` | `python scripts/check_docs.py` & `uv run mkdocs build --strict` |
 | Repo-Skripte, Hooks & CI | [scripts/CONTEXT.md](scripts/CONTEXT.md), `.github/workflows/ci.yaml` | `python scripts/build_index.py --check` & `python scripts/affected_tests.py` |
 
