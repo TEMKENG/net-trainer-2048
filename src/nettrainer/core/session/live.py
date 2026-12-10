@@ -7,23 +7,16 @@ teaching endpoint) send commands through a thread-safe queue.
 
 from __future__ import annotations
 
-import argparse
 import queue
 import secrets
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from nettrainer.core.config import SessionConfig
-from nettrainer.core.engine import (
-    DIRECTION_NAMES,
-    NAME_TO_DIRECTION,
-    board_to_list,
-    valid_directions,
-)
+from nettrainer.core.engine import board_to_list, valid_directions
 from nettrainer.core.games import GameError, GameManager, GameRecord
 from nettrainer.core.lens import LensController
 from nettrainer.core.messages import (
@@ -34,10 +27,14 @@ from nettrainer.core.messages import (
     MoveEvent,
     MoveStats,
     RecordEvent,
-    RecordSummary,
-    SnapshotEvent,
 )
 from nettrainer.core.model import Net2048, PredictionResult
+from nettrainer.core.session.records import (
+    RECORD_MIN_INTERVAL,
+    EventCallback,
+    RecordMixin,
+)
+from nettrainer.core.session.teaching import TeachingMixin
 from nettrainer.core.storage import TILE_LADDER_VALUES, Storage
 from nettrainer.core.teacher import choose_move
 from nettrainer.core.training import (
@@ -48,16 +45,12 @@ from nettrainer.core.training import (
     train_batch,
 )
 
-EventCallback = Callable[[dict[str, Any]], None]
-
-
 # FR-WS-03: at most 30 move events per second at every speed.
 MOVE_EVENT_MIN_INTERVAL = 1.0 / 30.0
-# ADR 0002: repeated session/all-time score, length and agreement records at most 2/s.
-RECORD_MIN_INTERVAL = 0.5
+__all__ = ["MOVE_EVENT_MIN_INTERVAL", "RECORD_MIN_INTERVAL", "EventCallback", "LiveSession"]
 
 
-class LiveSession:
+class LiveSession(RecordMixin, TeachingMixin):
     """Single-threaded live training session supporting heuristic, human, and agent teachers."""
 
     def __init__(
@@ -140,285 +133,6 @@ class LiveSession:
         )
         self._thread.start()
 
-    # ── Helpers ──────────────────────────────────────────────────────────────
-
-    def _next_seq(self) -> int:
-        self._seq += 1
-        return self._seq
-
-    def _emit(self, model_obj: Any) -> None:
-        if isinstance(model_obj, (GameOverEvent, SnapshotEvent)):
-            # Latest paced record values always precede game_over / snapshot.
-            self._flush_pending_records()
-        data = model_obj.model_dump()
-        data["seq"] = self._next_seq()
-        self._emit_raw(data)
-        if isinstance(model_obj, SnapshotEvent) and getattr(self, "lens", None) is not None:
-            # Clients (re)connecting from a snapshot also get the current Lens state.
-            self._emit(self.lens.snapshot_event())
-
-    def _emit_record(self, evt: RecordEvent, game_id: str) -> None:
-        """Emit a record event, pacing rapidly repeating score/length/agreement records.
-
-        ``best_tile`` records are rare and always immediate. For the other metrics the
-        first record of each game is immediate; later improvements in the same game are
-        coalesced to at most one event per ``RECORD_MIN_INTERVAL`` and flushed before
-        ``game_over``/``snapshot`` so the final value is never lost (ADR 0002).
-        """
-        if evt.metric == "best_tile":
-            self._emit(evt)
-            return
-        if game_id != self._record_game_id:
-            self._flush_pending_records()
-            self._record_game_id = game_id
-            self._record_last_emit.clear()
-        key = (evt.scope, evt.metric)
-        now = time.monotonic()
-        last = self._record_last_emit.get(key)
-        if last is None or now - last >= RECORD_MIN_INTERVAL:
-            pending = self._record_pending.pop(key, None)
-            if pending is not None:
-                evt = evt.model_copy(update={"old_value": pending.old_value})
-            self._record_last_emit[key] = now
-            self._emit(evt)
-            return
-        pending = self._record_pending.get(key)
-        if pending is not None:
-            evt = evt.model_copy(update={"old_value": pending.old_value})
-        self._record_pending[key] = evt
-
-    def _flush_pending_records(self) -> None:
-        if not self._record_pending:
-            return
-        pending = list(self._record_pending.items())
-        self._record_pending.clear()
-        now = time.monotonic()
-        for key, evt in pending:
-            self._record_last_emit[key] = now
-            data = evt.model_dump()
-            data["seq"] = self._next_seq()
-            self._emit_raw(data)
-
-    def _active_player(self) -> str:
-        if self.config.teacher.kind == "human":
-            return "human"
-        if self.config.teacher.kind == "agent":
-            return "agent"
-        return self.config.player
-
-    def _current_agreement(self) -> float:
-        if not self._agreement_window:
-            return 0.0
-        return sum(self._agreement_window) / len(self._agreement_window)
-
-    def _build_record_summary(self, agent_name: str | None = None) -> RecordSummary:
-        player = self._active_player()
-        target = self.config.game.win_target
-        all_time = self.storage.get_records(
-            player=player,
-            win_target=target,
-            agent_name=agent_name if player == "agent" else None,
-            assisted=False,
-        )
-        return RecordSummary(
-            player=player,
-            win_target=target,
-            session_score=self._session_best_score,
-            session_best_tile=self._session_best_tile,
-            session_longest_game=self._session_longest_game,
-            session_best_agreement=self._session_best_agreement,
-            all_time_score=max(int(all_time["best_score"]), self._session_best_score),
-            all_time_best_tile=max(int(all_time["best_tile"]), self._session_best_tile),
-            all_time_longest_game=max(int(all_time["longest_game"]), self._session_longest_game),
-            all_time_best_agreement=max(
-                float(all_time["best_agreement"]), self._session_best_agreement
-            ),
-            tile_ladder=dict(self._session_tile_ladder),
-            total_games=self._total_games,
-        )
-
-    def _start_new_internal_game(self) -> None:
-        if self.config.teacher.kind == "agent":
-            # In agent-teacher mode, wait for an agent to call start_game(teach_network=True)
-            self.current_game = None
-            self._last_prediction = None
-            return
-        player = self._active_player()
-        teacher_label = (
-            self.config.teacher.kind
-            if self.config.teacher.kind in {"corner", "score", "space", "playouts"}
-            else None
-        )
-        self.current_game = self.game_manager.start_game(
-            player=player,
-            win_target=self.config.game.win_target,
-            teacher=teacher_label,
-            session_id=self.session_id,
-            store_moves=(player == "human"),
-            enforce_limit=False,
-        )
-        # Precompute prediction for the initial board (FR-HUM-06)
-        self._last_prediction = self.model.predict(self.current_game.board)
-
-    def _check_and_emit_records(
-        self,
-        game: GameRecord,
-        agreement: float,
-    ) -> bool:
-        """Check session and all-time records immediately after a move (FR-REC-04)."""
-        player = game.player
-        target = game.win_target
-        all_time = self.storage.get_records(
-            player=player,
-            win_target=target,
-            agent_name=game.agent_name if player == "agent" else None,
-            assisted=game.assisted,
-        )
-        new_session_tile = False
-
-        # Score
-        if game.score > self._session_best_score:
-            old = self._session_best_score
-            self._session_best_score = game.score
-            self._emit_record(
-                RecordEvent(
-                    scope="session",
-                    metric="score",
-                    old_value=float(old),
-                    new_value=float(game.score),
-                    player=player,
-                    win_target=target,
-                ),
-                game.game_id,
-            )
-            if game.score > int(all_time["best_score"]):
-                self._emit_record(
-                    RecordEvent(
-                        scope="all_time",
-                        metric="score",
-                        old_value=float(all_time["best_score"]),
-                        new_value=float(game.score),
-                        player=player,
-                        win_target=target,
-                    ),
-                    game.game_id,
-                )
-
-        # Best tile
-        bt = game.best_tile
-        if bt > self._session_best_tile:
-            old_bt = self._session_best_tile
-            self._session_best_tile = bt
-            new_session_tile = old_bt > 0
-            self._emit_record(
-                RecordEvent(
-                    scope="session",
-                    metric="best_tile",
-                    old_value=float(old_bt),
-                    new_value=float(bt),
-                    player=player,
-                    win_target=target,
-                ),
-                game.game_id,
-            )
-            if bt > int(all_time["best_tile"]):
-                self._emit_record(
-                    RecordEvent(
-                        scope="all_time",
-                        metric="best_tile",
-                        old_value=float(all_time["best_tile"]),
-                        new_value=float(bt),
-                        player=player,
-                        win_target=target,
-                    ),
-                    game.game_id,
-                )
-
-        # Longest game
-        if game.moves > self._session_longest_game:
-            old_m = self._session_longest_game
-            self._session_longest_game = game.moves
-            self._emit_record(
-                RecordEvent(
-                    scope="session",
-                    metric="longest_game",
-                    old_value=float(old_m),
-                    new_value=float(game.moves),
-                    player=player,
-                    win_target=target,
-                ),
-                game.game_id,
-            )
-
-        # Agreement (only meaningful after at least 20 moves)
-        if len(self._agreement_window) >= 20 and agreement > self._session_best_agreement:
-            old_a = self._session_best_agreement
-            self._session_best_agreement = agreement
-            game.best_agreement = agreement
-            self._emit_record(
-                RecordEvent(
-                    scope="session",
-                    metric="agreement",
-                    old_value=old_a,
-                    new_value=agreement,
-                    player=player,
-                    win_target=target,
-                ),
-                game.game_id,
-            )
-
-        return new_session_tile
-
-    def _record_finished_game_ladder(self, game: GameRecord) -> None:
-        self._total_games += 1
-        bt = game.best_tile
-        for tile in self._session_tile_ladder:
-            if bt >= tile:
-                self._session_tile_ladder[tile] += 1
-
-    def _build_snapshot_locked(self) -> SnapshotEvent:
-        board_list = (
-            board_to_list(self.current_game.board) if self.current_game is not None else [0] * 16
-        )
-        pred = self._last_prediction
-        recs = self._build_record_summary(self._teaching_agent_name)
-        game_bt = self.current_game.best_tile if self.current_game is not None else 0
-        stats = MoveStats(
-            score=self.current_game.score if self.current_game is not None else 0,
-            moves=self._total_moves,
-            agreement=self._current_agreement(),
-            games=self._total_games,
-            queue=len(self._train_queue),
-            buffer_size=len(self.buffer),
-            best_tile=BestTileTriple(
-                game=game_bt,
-                session=recs.session_best_tile,
-                all_time=recs.all_time_best_tile,
-            ),
-            tile_ladder=dict(self._session_tile_ladder),
-        )
-        return SnapshotEvent(
-            session_id=self.session_id,
-            running=self._running,
-            paused_for_sweep=self._paused_for_sweep,
-            config=self.config.model_dump(),
-            board=board_list,
-            valid=pred.valid if pred else [False] * 4,
-            probs=pred.probs if pred else [0.25] * 4,
-            net_move=pred.net_move if pred else 0,
-            teacher_move=self._last_teacher_move,
-            agree=self._last_agree,
-            activations=pred.activations if pred else [],
-            path=DecisionPath(
-                nodes=pred.path_nodes if pred else [],
-                edges=pred.path_edges if pred else [],
-            ),
-            loss=self._last_loss,
-            stats=stats,
-            records=recs,
-            hidden_sizes=list(self.model.hidden),
-        )
-
     # ── Public Thread-Safe API ───────────────────────────────────────────────
 
     def _send(
@@ -480,90 +194,6 @@ class LiveSession:
     def reset_records(self) -> None:
         self.storage.reset_records()
         self.emit_snapshot()
-
-    def start_teaching_game(
-        self, *, win_target: int, seed: int | None, agent_name: str
-    ) -> dict[str, Any]:
-        try:
-            state = self.start_agent_teaching(
-                win_target=win_target, seed=seed, agent_name=agent_name
-            )
-            return {"ok": True, "state": state}
-        except GameError as exc:
-            return {"ok": False, "error": exc.code, **exc.params}
-
-    def agent_make_move(
-        self, *, game_id: str, direction: int, note: str | None = None
-    ) -> dict[str, Any]:
-        try:
-            res = self.agent_move(game_id, DIRECTION_NAMES[direction], note=note)
-            return {"ok": True, **res}
-        except GameError as exc:
-            return {"ok": False, "error": exc.code, **exc.params}
-
-    def end_teaching_game(self, game_id: str) -> dict[str, Any]:
-        try:
-            state = self.end_agent_teaching(game_id)
-            return {"ok": True, "state": state}
-        except GameError as exc:
-            return {"ok": False, "error": exc.code}
-
-    def get_teaching_game_state(self, game_id: str) -> dict[str, Any] | None:
-        if not self.is_teaching_game(game_id):
-            return None
-        return self.game_manager.get_state_dict(game_id)
-
-    def preview_teaching_game(self, game_id: str) -> dict[str, Any] | None:
-        if not self.is_teaching_game(game_id):
-            return None
-        res = self.game_manager.preview_moves(game_id)
-        return dict(res["previews"])
-
-    def hint_teaching_game(
-        self, game_id: str, heuristic: str, look_ahead: int
-    ) -> dict[str, Any] | None:
-        if not self.is_teaching_game(game_id):
-            return None
-        res = self.game_manager.get_hint(game_id, heuristic=heuristic, look_ahead=look_ahead)
-        return dict(res) if isinstance(res, dict) else None
-
-    # ── MCP Teaching Bridge (called from MCP HTTP thread) ────────────────────
-
-    def start_agent_teaching(
-        self,
-        *,
-        win_target: int | None = None,
-        seed: int | None = None,
-        agent_name: str = "agent",
-    ) -> dict[str, Any]:
-        """Start an agent teaching game if teacher is set to AI agent (FR-AGT-05/06)."""
-        res = self._send(
-            "agent_start",
-            {"win_target": win_target, "seed": seed, "agent_name": agent_name},
-            wait=True,
-        )
-        return dict(res["state"])
-
-    def agent_move(
-        self,
-        game_id: str,
-        direction: str,
-        note: str | None = None,
-    ) -> dict[str, Any]:
-        """Play one move in an active agent teaching game (3.5.4)."""
-        res = self._send(
-            "agent_move",
-            {"game_id": game_id, "direction": direction, "note": note},
-            wait=True,
-        )
-        return dict(res["result"])
-
-    def is_teaching_game(self, game_id: str) -> bool:
-        return self._teaching_game_id == game_id
-
-    def end_agent_teaching(self, game_id: str) -> dict[str, Any]:
-        res = self._send("agent_end", {"game_id": game_id}, wait=True)
-        return dict(res["state"])
 
     # ── Session Thread Loop ──────────────────────────────────────────────────
 
@@ -858,161 +488,13 @@ class LiveSession:
                 self._emit(self._build_snapshot_locked())
 
             elif cmd == "agent_start":
-                if self.config.teacher.kind != "agent":
-                    raise GameError(
-                        "TEACHING_OFF",
-                        "Teaching is off because the user has not selected AI agent as teacher. "
-                        "You can still start a free game with teach_network=false.",
-                    )
-                if self._teaching_game_id is not None:
-                    raise GameError(
-                        "TEACHING_BUSY",
-                        f"Agent '{self._teaching_agent_name}' is already teaching.",
-                        {"agent": self._teaching_agent_name},
-                    )
-                agent_name = str(payload.get("agent_name") or "agent")
-                game = self.game_manager.start_game(
-                    player="agent",
-                    win_target=payload.get("win_target") or self.config.game.win_target,
-                    seed=payload.get("seed"),
-                    agent_name=agent_name,
-                    session_id=self.session_id,
-                    teaching=True,
-                    store_moves=True,
-                )
-                self.current_game = game
-                self._teaching_game_id = game.game_id
-                self._teaching_agent_name = agent_name
-                self._last_prediction = self.model.predict(game.board)
-                self._emit(self._build_snapshot_locked())
-                if out is not None:
-                    out["state"] = game.to_mcp_state()
+                self._handle_agent_start(payload, out)
 
             elif cmd == "agent_move":
-                gid = str(payload["game_id"])
-                direction = str(payload["direction"])
-                note = payload.get("note")
-                if gid != self._teaching_game_id or self.current_game is None:
-                    raise GameError(
-                        "UNKNOWN_GAME",
-                        f"Game '{gid}' is not the active teaching game.",
-                    )
-                game = self.current_game
-                prev_board = game.board
-                pred = self._last_prediction or self.model.predict(prev_board)
-                dir_idx = NAME_TO_DIRECTION.get(direction.lower(), -1)
-                _, res = self.game_manager.apply_move(gid, direction, note=note)
-                agree = pred.net_move == dir_idx
-                self._agreement_window.append(1 if agree else 0)
-                self._total_moves += 1
-                self._last_teacher_move = dir_idx
-                self._last_agree = agree
-                self._train_queue.append((prev_board, dir_idx))
-
-                agreement = self._current_agreement()
-                new_session_tile = self._check_and_emit_records(game, agreement)
-                recs = self._build_record_summary(game.agent_name)
-                teacher_path = None
-                if not agree:
-                    tn, te = self.model.trace_path_for(pred.activations, dir_idx)
-                    teacher_path = DecisionPath(nodes=tn, edges=te)
-
-                self._emit(
-                    MoveEvent(
-                        player="agent",
-                        game_id=game.game_id,
-                        agent_name=game.agent_name,
-                        note=note,
-                        board=board_to_list(game.board),
-                        prev_board=board_to_list(prev_board),
-                        valid=pred.valid,
-                        probs=pred.probs,
-                        net_move=pred.net_move,
-                        teacher_move=dir_idx,
-                        played_move=dir_idx,
-                        agree=agree,
-                        gain=res.gain,
-                        spawned_cell=res.spawn_cell,
-                        spawned_value=res.spawn_value,
-                        activations=pred.activations,
-                        path=DecisionPath(nodes=pred.path_nodes, edges=pred.path_edges),
-                        teacher_path=teacher_path,
-                        loss=self._last_loss,
-                        stats=MoveStats(
-                            score=game.score,
-                            moves=self._total_moves,
-                            agreement=agreement,
-                            games=self._total_games,
-                            queue=len(self._train_queue),
-                            buffer_size=len(self.buffer),
-                            best_tile=BestTileTriple(
-                                game=game.best_tile,
-                                session=recs.session_best_tile,
-                                all_time=recs.all_time_best_tile,
-                            ),
-                            tile_ladder=dict(self._session_tile_ladder),
-                        ),
-                        records=recs,
-                        new_session_best_tile=new_session_tile,
-                    )
-                )
-
-                spawned = (
-                    {
-                        "row": res.spawn_cell // 4,
-                        "col": res.spawn_cell % 4,
-                        "value": res.spawn_value,
-                    }
-                    if res.spawn_cell is not None
-                    else None
-                )
-                result_dict = {
-                    "moved": True,
-                    "direction": DIRECTION_NAMES[dir_idx],
-                    "gain": res.gain,
-                    "spawned": spawned,
-                    "state": game.to_mcp_state(),
-                    "network": {
-                        "predicted": DIRECTION_NAMES[pred.net_move],
-                        "probabilities": {
-                            DIRECTION_NAMES[i]: round(pred.probs[i], 4) for i in range(4)
-                        },
-                        "agreed": agree,
-                    },
-                }
-
-                if game.status != "playing":
-                    self._record_finished_game_ladder(game)
-                    self._emit(
-                        GameOverEvent(
-                            game_id=game.game_id,
-                            status=game.status,  # type: ignore[arg-type]
-                            score=game.score,
-                            best_tile=game.best_tile,
-                            moves=game.moves,
-                            player="agent",
-                        )
-                    )
-                    self._teaching_game_id = None
-                    self._teaching_agent_name = None
-                    self.current_game = None
-                    self._last_prediction = None
-                else:
-                    self._last_prediction = self.model.predict(game.board)
-
-                if out is not None:
-                    out["result"] = result_dict
+                self._handle_agent_move(payload, out)
 
             elif cmd == "agent_end":
-                gid = str(payload["game_id"])
-                state = self.game_manager.end_game(gid)
-                if gid == self._teaching_game_id:
-                    self._teaching_game_id = None
-                    self._teaching_agent_name = None
-                    self.current_game = None
-                    self._last_prediction = None
-                if out is not None:
-                    out["state"] = state
+                self._handle_agent_end(payload, out)
 
         except Exception as exc:
             if out is not None:
@@ -1164,49 +646,3 @@ class LiveSession:
                     return
             except queue.Empty:
                 pass
-
-
-def cli_main(argv: list[str] | None = None) -> int:
-    """Command-line entry point to run live training without the GUI (M2 milestone)."""
-    parser = argparse.ArgumentParser(
-        description="Run 2048 Net Trainer live session in the terminal."
-    )
-    parser.add_argument("--moves", type=int, default=500, help="Number of moves to train")
-    parser.add_argument(
-        "--teacher", default="corner", choices=["corner", "score", "space", "playouts"]
-    )
-    parser.add_argument("--depth", type=int, default=2, help="Teacher look-ahead (1..10)")
-    parser.add_argument("--lr", type=float, default=0.003, help="Learning rate")
-    parser.add_argument("--optimizer", default="adam", choices=["sgd", "momentum", "adam", "adamw"])
-    parser.add_argument("--seed", type=int, default=42, help="Random seed")
-    args = parser.parse_args(argv)
-
-    cfg = SessionConfig()
-    cfg.teacher.kind = args.teacher
-    cfg.teacher.depth = args.depth
-    cfg.train.lr = args.lr
-    cfg.train.optimizer = args.optimizer
-    cfg.train.seed = args.seed
-    cfg.speed = 1.0
-
-    storage = Storage(Path("."), in_memory=True)
-    gm = GameManager(storage)
-    last_stats: dict[str, Any] = {}
-
-    def _on_evt(evt: dict[str, Any]) -> None:
-        if evt.get("type") == "move":
-            last_stats.update(evt.get("stats", {}))
-
-    session = LiveSession(cfg, storage, gm, _on_evt)
-    try:
-        for i in range(1, args.moves + 1):
-            session._do_heuristic_step(force_emit=(i % 100 == 0 or i == args.moves))
-            if i % 100 == 0 or i == args.moves:
-                print(
-                    f"move={i:4d} agreement={last_stats.get('agreement', 0.0):.1%} "
-                    f"best_tile={last_stats.get('best_tile', {}).get('session', 0)}"
-                )
-    finally:
-        session.close()
-        storage.close()
-    return 0
