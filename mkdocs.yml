@@ -1,5 +1,10 @@
 site_name: 2048 Net Trainer
 site_description: Watch a PyTorch neural network learn 2048 by imitating heuristics, humans, or AI agents via MCP.
+site_url: https://temkeng.github.io/net-trainer-2048/
+repo_url: https://github.com/TEMKENG/net-trainer-2048
+repo_name: TEMKENG/net-trainer-2048
+exclude_docs: |
+  CONTEXT.md
 theme:
   name: material
   features:
