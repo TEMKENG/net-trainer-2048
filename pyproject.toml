@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "net-trainer-2048"
-version = "0.1.0"
+version = "0.2.0"
 description = "Desktop app and service where a PyTorch neural network learns to play 2048 by imitating heuristics, humans, or AI agents via MCP."
 readme = "README.md"
 requires-python = ">=3.11,<3.14"
@@ -34,8 +34,7 @@ gui = [
     "PyOpenGL>=3.1.7",
 ]
 docs = [
-    "mkdocs-material>=9.5.0",
-    "mkdocstrings[python]>=0.26.0",
+    "zensical>=0.1.0",
 ]
 all = [
     "net-trainer-2048[train,mcp,service,gui]",
@@ -52,6 +51,7 @@ dev = [
     "pytest-cov>=5.0.0",
     "pytest-qt>=4.4.0",
     "ruff>=0.6.0",
+    "zensical>=0.1.0",
 ]
 
 [project.scripts]
@@ -133,6 +133,8 @@ forbidden_modules = [
     "nettrainer.service",
     "nettrainer.mcpserver",
     "nettrainer.core.engine",
+    "nettrainer.core.fast_model",
+    "nettrainer.core.buffer",
     "nettrainer.core.teacher",
     "nettrainer.core.model",
     "nettrainer.core.training",
@@ -187,6 +189,8 @@ type = "forbidden"
 allow_indirect_imports = true
 source_modules = [
     "nettrainer.core.engine",
+    "nettrainer.core.fast_model",
+    "nettrainer.core.buffer",
     "nettrainer.core.teacher",
     "nettrainer.core.model",
     "nettrainer.core.training",

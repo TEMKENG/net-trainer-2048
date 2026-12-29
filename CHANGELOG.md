@@ -5,9 +5,17 @@ This project follows [Semantic Versioning](https://semver.org/) and [Conventiona
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
 ### Added
-- **GitHub Pages documentation**: automated MkDocs build & deploy workflow (`.github/workflows/pages.yaml`) on `main` and `develop`.
-- **Agent-optimized repository tooling**: generated symbol index (`src/INDEX.md` via `scripts/build_index.py`), targeted test selector (`scripts/affected_tests.py`), area `CONTEXT.md` contracts, `.gitattributes`, `.githooks/pre-commit`, and repository skills under `.claude/skills/`.
+- **Desktop packaging & local Windows installer**: added `src/nettrainer/gui/resources.py` (`sys._MEIPASS`-aware assets), `packaging/make_icon.py`, size-optimized `packaging/nettrainer.spec` (`onedir`, duplicate DLL stripping → **538.6 MB**), `packaging/install_local.ps1`, and `packaging/installer.iss`.
+- **Agent restructuring report**: documented before/after module sizes, ~token estimates, 4 parallel-agent scenarios, and startup latency measurements in `docs/agent-restructuring-report.md`.
+- **Torch-free fast boot modules**: extracted `src/nettrainer/core/fast_model.py` (`FastBootModel`, `PredictionResult`, `compute_decision_path`) and `src/nettrainer/core/buffer.py` (`ReplayBuffer`) so the worker starts immediately while PyTorch warms up in the background.
+- **Standalone app packaging requirements**: documented PyInstaller `onedir` + installer targets, frozen worker support, size/startup budgets, and acceptance criteria in `docs/packaging-requirements.md`.
+- **Feature detail docs**: added `docs/features/` pages (`index.md`, `live-training.md`, `learning-lens.md`, `experiments.md`, `human-and-mcp-play.md`) and embedded live screenshots in `docs/index.md` and `docs/how-to/user-guide.md`.
+- **`python -m nettrainer` support**: added `src/nettrainer/__main__.py` and lightweight `src/nettrainer/_bootstrap.py` for spawned worker processes.
+- **GitHub Pages documentation**: automated Zensical build & deploy workflow (`.github/workflows/pages.yaml`) on `main` and `develop`.
+- **Agent-optimized repository tooling**: generated symbol index (`src/INDEX.md` via `scripts/build_index.py`), targeted test selector (`scripts/affected_tests.py`), area `CONTEXT.md` contracts, `.gitattributes`, `.githooks/pre-commit`, and agent-independent repository skills under `skills/`.
 - **Learning Lens**: regret-aware evaluation of what the network really learned. It shows per-move regret against the teacher's own move values and near-tie-aware agreement. A held-out exam of 160 positions is cached, free of leakage under board symmetries, and has no side effects on training. The panel shows exam accuracy, regret, blunders and flips, skills by game phase, and an exam curve in the progress chart. See `docs/learning-lens.md`.
 - New design system ("instrument panel"): neutral surfaces, semantic colours only for meaning, colours only from tokens, styled controls, light and dark palettes with contrast tests, and painted icons, legend, probability bars and tile badges.
 - Live tab redesign: KPI strip, docked control bar, 3D/2D segmented toggle, decision-first right column, expanded learning curve.
@@ -24,6 +32,14 @@ This project follows [Semantic Versioning](https://semver.org/) and [Conventiona
 - Docs: Learning Lens, Performance, Innovation report, ADR 0002 (event flow).
 
 ### Changed
+- **Zensical migration**: replaced `mkdocs.yml` with `zensical.toml`, removed unused `mkdocstrings`, added `zensical` to dev dependencies, and updated `.github/workflows/release.yaml`, `CONTRIBUTING.md`, `agent.md`, `docs/CONTEXT.md`, and `skills/nettrainer-doku/SKILL.md`.
+- **Instant startup & playability**: `LiveSession(defer_torch=True)` boots with `FastBootModel` (NumPy) and warms up PyTorch + `torch.optim.Adam` in a background daemon thread (`ReadyEvent` ~1.46 s, first heuristic move ~1.57 s); `SweepRunner` and `Lens` lazy-import PyTorch. Added an application-level `eventFilter` in `MainWindow` and `teacher_combo.clearFocus()` so Arrow/WASD keys work reliably in Human Play mode.
+- **Parallel-agent module decomposition**: split `core/storage.py` → `core/storage/{schema,games,sweeps}.py`, `core/lens.py` → `core/lens/{regret,exam,controller}.py`, `gui/views/experiments.py` → `gui/views/experiments/{controls,results,view}.py`, `gui/widgets/common.py` → `gui/widgets/common/{icons,charts}.py`, and `mcpserver/server.py` → `mcpserver/{server,_game_tools,_teaching_tools}.py`. Added `~tok` estimates to `src/INDEX.md` and updated `scripts/affected_tests.py`, `agent.md`, and `import-linter` contracts.
+- **Release packaging workflow**: switched `.github/workflows/release.yaml` from `--onefile` to `packaging/nettrainer.spec` (`onedir`).
+- Migrated documentation builds from MkDocs Material to **Zensical** (`zensical build --clean`) and upgraded dependencies (`fastapi 0.169.0`, `hypothesis 6.179.0`, `pyopengl 4.0.0`, `ruff 0.17.8`, `uvicorn 0.58.0`, and Pages GitHub Actions).
+- Compressed documentation screenshots (`docs/images/*.png`: 1.31 MB → 0.38 MB, −71.3 %).
+- Added concise docstrings across `src/nettrainer/` modules.
+- Reduced cold startup time until `ReadyEvent` from >40 s timeout to ~20.3 s by moving the worker spawn bootstrap out of `nettrainer.gui` (`_bootstrap.py`), lazy-importing MCP server modules, and lazily creating the PyTorch optimizer (`torch.optim`) on first training access; status bar now shows `Starting…` until the worker is ready.
 - Decomposed oversized source modules (`core/session/`, `gui/views/_live_panels.py`, `mcpserver/schemas.py`, `gui/widgets/_net3d_math.py`) into focused `<= 30 KB` modules without changing behavior.
 - **Performance** (see `docs/performance.md`):
   - UI timer lateness during turbo training: mean 204–418 ms (max 1.0 s) → 3.5–12.7 ms (max 40–48 ms).
