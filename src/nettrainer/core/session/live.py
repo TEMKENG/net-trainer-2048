@@ -15,8 +15,10 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
+from nettrainer.core.buffer import ReplayBuffer
 from nettrainer.core.config import SessionConfig
 from nettrainer.core.engine import board_to_list, valid_directions
+from nettrainer.core.fast_model import FastBootModel, PredictionResult
 from nettrainer.core.games import GameError, GameManager, GameRecord
 from nettrainer.core.lens import LensController
 from nettrainer.core.messages import (
@@ -28,7 +30,6 @@ from nettrainer.core.messages import (
     MoveStats,
     RecordEvent,
 )
-from nettrainer.core.model import Net2048, PredictionResult
 from nettrainer.core.session.records import (
     RECORD_MIN_INTERVAL,
     EventCallback,
@@ -37,13 +38,6 @@ from nettrainer.core.session.records import (
 from nettrainer.core.session.teaching import TeachingMixin
 from nettrainer.core.storage import TILE_LADDER_VALUES, Storage
 from nettrainer.core.teacher import choose_move
-from nettrainer.core.training import (
-    ReplayBuffer,
-    create_optimizer,
-    seed_all,
-    set_cpu_threads,
-    train_batch,
-)
 
 # FR-WS-03: at most 30 move events per second at every speed.
 MOVE_EVENT_MIN_INTERVAL = 1.0 / 30.0
@@ -61,7 +55,9 @@ class LiveSession(RecordMixin, TeachingMixin):
         emit: EventCallback,
         *,
         session_id: str | None = None,
+        defer_torch: bool = False,
     ) -> None:
+        """Initialize the model, buffer, Lens, and start the dedicated session thread."""
         self.session_id = session_id or f"s_{secrets.token_hex(6)}"
         self.config = config.model_copy(deep=True)
         self.storage = storage
@@ -83,15 +79,26 @@ class LiveSession(RecordMixin, TeachingMixin):
         self._record_last_emit: dict[tuple[str, str], float] = {}
         self._record_pending: dict[tuple[str, str], RecordEvent] = {}
 
-        set_cpu_threads(self.config.train.effective_threads())
-        seed_all(self.config.train.seed)
+        self._torch_mod: dict[str, Any] | None = None
+        self._torch_ready = threading.Event()
+        self._torch_attached = False
+        self._warmed_model: Any = None
+        self._warmed_optimizer: Any = None
+        self._warmed_hidden: list[int] | None = None
+        self._optimizer: Any = None
 
-        self.model = Net2048(hidden=self.config.net.hidden, seed=self.config.train.seed)
-        self.optimizer = create_optimizer(
-            self.model,
-            kind=self.config.train.optimizer,
-            lr=self.config.train.lr,
-        )
+        if defer_torch:
+            self.model: Any = FastBootModel(
+                hidden=self.config.net.hidden, seed=self.config.train.seed
+            )
+        else:
+            rt = self._load_torch_runtime()
+            rt["set_cpu_threads"](self.config.train.effective_threads())
+            rt["seed_all"](self.config.train.seed)
+            self.model = rt["Net2048"](hidden=self.config.net.hidden, seed=self.config.train.seed)
+            self._torch_attached = True
+            self._torch_ready.set()
+
         self.buffer = ReplayBuffer(
             capacity=self.config.train.buffer_size,
             deduplicate=self.config.train.deduplicate_buffer,
@@ -132,12 +139,96 @@ class LiveSession(RecordMixin, TeachingMixin):
             daemon=True,
         )
         self._thread.start()
+        if defer_torch:
+            threading.Thread(
+                target=self._warmup_torch,
+                name=f"torch-warmup-{self.session_id}",
+                daemon=True,
+            ).start()
+
+    def _load_torch_runtime(self) -> dict[str, Any]:
+        """Lazily import PyTorch model and training helpers once per session."""
+        if self._torch_mod is None:
+            from nettrainer.core.model import Net2048
+            from nettrainer.core.training import (
+                create_optimizer,
+                seed_all,
+                set_cpu_threads,
+                train_batch,
+            )
+
+            self._torch_mod = {
+                "Net2048": Net2048,
+                "create_optimizer": create_optimizer,
+                "seed_all": seed_all,
+                "set_cpu_threads": set_cpu_threads,
+                "train_batch": train_batch,
+            }
+        return self._torch_mod
+
+    def _warmup_torch(self) -> None:
+        """Import PyTorch and pre-warm the model and optimizer off the session thread."""
+        if self._closed:
+            return
+        try:
+            rt = self._load_torch_runtime()
+            rt["set_cpu_threads"](self.config.train.effective_threads())
+            rt["seed_all"](self.config.train.seed)
+            hidden = list(self.config.net.hidden)
+            model = rt["Net2048"](hidden=hidden, seed=self.config.train.seed)
+            opt = rt["create_optimizer"](
+                model,
+                kind=self.config.train.optimizer,
+                lr=self.config.train.lr,
+            )
+            self._warmed_model = model
+            self._warmed_optimizer = opt
+            self._warmed_hidden = hidden
+        finally:
+            self._torch_ready.set()
+
+    def _attach_torch_if_ready(self) -> bool:
+        """Swap in the pre-warmed PyTorch model and optimizer once ready."""
+        if self._torch_attached:
+            return True
+        if not self._torch_ready.is_set():
+            return False
+        rt = self._load_torch_runtime()
+        if self._warmed_model is not None and self._warmed_hidden == list(self.config.net.hidden):
+            self.model = self._warmed_model
+            self._optimizer = self._warmed_optimizer
+        else:
+            rt["seed_all"](self.config.train.seed)
+            self.model = rt["Net2048"](hidden=self.config.net.hidden, seed=self.config.train.seed)
+            self._optimizer = None
+        self._warmed_model = None
+        self._warmed_optimizer = None
+        self._torch_attached = True
+        return True
+
+    @property
+    def optimizer(self) -> Any:
+        """Lazily initialize the PyTorch optimizer on first training access."""
+        if self._optimizer is None:
+            rt = self._load_torch_runtime()
+            self._optimizer = rt["create_optimizer"](
+                self.model,
+                kind=self.config.train.optimizer,
+                lr=self.config.train.lr,
+            )
+        return self._optimizer
+
+    @optimizer.setter
+    def optimizer(self, value: Any) -> None:
+        """Replace or clear (when set to None) the cached PyTorch optimizer."""
+        self._optimizer = value
 
     # ── Public Thread-Safe API ───────────────────────────────────────────────
 
     def _send(
         self, cmd: str, payload: dict[str, Any] | None = None, wait: bool = False
     ) -> dict[str, Any]:
+        """Enqueue a command for the session thread and optionally wait up to 10 s for a reply."""
         done = threading.Event() if wait else None
         out: dict[str, Any] = {}
         self._cmd_queue.put((cmd, payload or {}, done, out if wait else None))
@@ -157,24 +248,31 @@ class LiveSession(RecordMixin, TeachingMixin):
         self._send("emit_snapshot")
 
     def run(self) -> None:
+        """Start continuous heuristic training on the session thread."""
         self._send("run")
 
     def pause(self, *, for_sweep: bool = False) -> None:
+        """Pause continuous training, optionally marking the pause as sweep-triggered."""
         self._send("pause", {"for_sweep": for_sweep})
 
     def resume_after_sweep(self) -> None:
+        """Clear the sweep-pause flag and emit a fresh snapshot."""
         self._send("resume_after_sweep")
 
     def step(self, move: int | None = None) -> None:
+        """Execute a single heuristic step or the specified human ``move``."""
         self._send("step", {"move": move})
 
     def update(self, changes: dict[str, Any]) -> None:
+        """Apply live configuration updates on the session thread."""
         self._send("update", changes)
 
     def load_model(self, model_path: str | Path) -> None:
+        """Synchronously load model weights from ``model_path`` into the session."""
         self._send("load_model", {"path": str(model_path)}, wait=True)
 
     def close(self) -> None:
+        """Stop the Lens and session thread cleanly, joining up to 3 seconds."""
         if not self._closed:
             self._closed = True
             self.lens.close()
@@ -186,33 +284,40 @@ class LiveSession(RecordMixin, TeachingMixin):
     start = run
 
     def set_paused_for_sweep(self, paused: bool) -> None:
+        """Toggle the sweep-induced pause state."""
         if paused:
             self.pause(for_sweep=True)
         else:
             self.resume_after_sweep()
 
     def reset_records(self) -> None:
+        """Clear all stored game records and emit a refreshed snapshot."""
         self.storage.reset_records()
         self.emit_snapshot()
 
     # ── Session Thread Loop ──────────────────────────────────────────────────
 
     def _drain_one_queued_training(self) -> None:
+        """Train on one queued human or agent sample and trigger periodic Lens checks."""
         if not self._train_queue:
             return
         board, label = self._train_queue.popleft()
         self.buffer.add(board, label)
+        if not self._attach_torch_if_ready():
+            return
+        rt = self._load_torch_runtime()
         total_loss = 0.0
         steps = self.config.train.steps_per_move
         for _ in range(steps):
             boards, labels = self.buffer.sample(self.config.train.batch_size)
-            total_loss += train_batch(self.model, self.optimizer, boards, labels)
+            total_loss += rt["train_batch"](self.model, self.optimizer, boards, labels)
         self._last_loss = total_loss / max(1, steps)
         self.lens.maybe_evaluate(
             self.model, self.buffer.boards(), self._total_moves, time.monotonic()
         )
 
     def _do_heuristic_step(self, force_emit: bool = False) -> None:
+        """Run one predict-teach-train-move cycle with rate-limited ``MoveEvent`` emission."""
         if self.current_game is None or self.current_game.status != "playing":
             self._start_new_internal_game()
         game = self.current_game
@@ -246,13 +351,15 @@ class LiveSession(RecordMixin, TeachingMixin):
         # Step 3: Add sample to buffer
         self.buffer.add(prev_board, teacher_move)
 
-        # Step 4: Train S steps of B samples
-        steps = self.config.train.steps_per_move
-        total_loss = 0.0
-        for _ in range(steps):
-            boards, labels = self.buffer.sample(self.config.train.batch_size)
-            total_loss += train_batch(self.model, self.optimizer, boards, labels)
-        self._last_loss = total_loss / max(1, steps)
+        # Step 4: Train S steps of B samples (skipped until background torch warmup completes)
+        if self._attach_torch_if_ready():
+            rt = self._load_torch_runtime()
+            steps = self.config.train.steps_per_move
+            total_loss = 0.0
+            for _ in range(steps):
+                boards, labels = self.buffer.sample(self.config.train.batch_size)
+                total_loss += rt["train_batch"](self.model, self.optimizer, boards, labels)
+            self._last_loss = total_loss / max(1, steps)
 
         # Step 5: Play the chosen player's move (FR-LIV-04)
         played_move = teacher_move if self.config.player == "teacher" else pred.net_move
@@ -321,9 +428,10 @@ class LiveSession(RecordMixin, TeachingMixin):
             )
 
         self._last_prediction = pred
-        self.lens.maybe_evaluate(
-            self.model, self.buffer.boards(), self._total_moves, time.monotonic()
-        )
+        if self._torch_attached:
+            self.lens.maybe_evaluate(
+                self.model, self.buffer.boards(), self._total_moves, time.monotonic()
+            )
 
         if game.status != "playing":
             self._record_finished_game_ladder(game)
@@ -475,14 +583,13 @@ class LiveSession(RecordMixin, TeachingMixin):
                 self._apply_update(payload)
 
             elif cmd == "load_model":
-                model, _extra = Net2048.load_checkpoint(payload["path"])
+                self._torch_ready.wait(timeout=30.0)
+                rt = self._load_torch_runtime()
+                model, _extra = rt["Net2048"].load_checkpoint(payload["path"])
                 self.model = model
+                self._torch_attached = True
                 self.config.net.hidden = list(model.hidden)
-                self.optimizer = create_optimizer(
-                    self.model,
-                    kind=self.config.train.optimizer,
-                    lr=self.config.train.lr,
-                )
+                self._optimizer = None
                 if self.current_game is not None:
                     self._last_prediction = self.model.predict(self.current_game.board)
                 self._emit(self._build_snapshot_locked())
@@ -507,6 +614,7 @@ class LiveSession(RecordMixin, TeachingMixin):
         return True
 
     def _apply_update(self, changes: dict[str, Any]) -> None:
+        """Apply runtime config changes, resetting buffer/model state when semantics require it."""
         if "teacher_kind" in changes and "teacher" not in changes:
             # The desktop UI historically sent ``teacher_kind``; accept both spellings
             # (previously the UI's teacher selector had no effect at all).
@@ -535,11 +643,7 @@ class LiveSession(RecordMixin, TeachingMixin):
                 self.config.train.lr = float(changes["lr"])
             if "optimizer" in changes:
                 self.config.train.optimizer = changes["optimizer"]
-            self.optimizer = create_optimizer(
-                self.model,
-                kind=self.config.train.optimizer,
-                lr=self.config.train.lr,
-            )
+            self._optimizer = None
         if "depth" in changes:
             self.config.teacher.depth = int(changes["depth"])
             self.lens.reset_live()
@@ -560,7 +664,8 @@ class LiveSession(RecordMixin, TeachingMixin):
             }
         if "threads" in changes and changes["threads"] is not None:
             self.config.train.threads = int(changes["threads"])
-            set_cpu_threads(self.config.train.effective_threads())
+            if self._torch_attached:
+                self._load_torch_runtime()["set_cpu_threads"](self.config.train.effective_threads())
 
         if "teacher" in changes:
             new_teacher = changes["teacher"]
@@ -585,13 +690,13 @@ class LiveSession(RecordMixin, TeachingMixin):
             new_hidden = [int(x) for x in changes["hidden"]]
             if new_hidden != old_hidden or changes.get("rebuild"):
                 self.config.net.hidden = new_hidden
-                seed_all(self.config.train.seed)
-                self.model = Net2048(hidden=new_hidden, seed=self.config.train.seed)
-                self.optimizer = create_optimizer(
-                    self.model,
-                    kind=self.config.train.optimizer,
-                    lr=self.config.train.lr,
-                )
+                if self._torch_attached:
+                    rt = self._load_torch_runtime()
+                    rt["seed_all"](self.config.train.seed)
+                    self.model = rt["Net2048"](hidden=new_hidden, seed=self.config.train.seed)
+                else:
+                    self.model = FastBootModel(hidden=new_hidden, seed=self.config.train.seed)
+                self._optimizer = None
                 self.buffer.clear()
                 self._train_queue.clear()
                 self._agreement_window.clear()
@@ -610,6 +715,7 @@ class LiveSession(RecordMixin, TeachingMixin):
         self._emit(self._build_snapshot_locked())
 
     def _loop(self) -> None:
+        """Main session loop prioritizing commands, then queued training, then live stepping."""
         while True:
             # Drain all pending commands first so UI/human/agent commands get top priority
             try:

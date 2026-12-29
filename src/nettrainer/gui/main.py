@@ -8,13 +8,15 @@ and the Experiments tab is constructed on first use (or when the UI is idle).
 from __future__ import annotations
 
 import gc
+import multiprocessing
 import os
 import sys
 
-from PySide6.QtCore import QSettings, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QSettings, QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QIcon, QKeyEvent, QKeySequence, QPainter, QPixmap, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
+    QDoubleSpinBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -22,6 +24,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QSpinBox,
     QTabWidget,
+    QTextEdit,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -31,6 +34,7 @@ from nettrainer.core.config import AppSettings, default_threads
 from nettrainer.core.messages import ErrorEvent, McpStatusEvent, ReadyEvent
 from nettrainer.gui.backend import LocalBackend, ServiceBackend, TrainerBackend
 from nettrainer.gui.i18n import Translator
+from nettrainer.gui.resources import gui_asset_path
 from nettrainer.gui.theme import ThemeManager
 from nettrainer.gui.views.live import LiveTrainingView
 from nettrainer.gui.widgets.common import StatusDot, make_icon
@@ -51,6 +55,7 @@ def open_app_settings() -> QSettings:
 
 
 def _dot_icon(color_hex: str) -> QIcon:
+    """Render a small circular status dot icon used on active tabs."""
     pm = QPixmap(16, 16)
     pm.fill(Qt.GlobalColor.transparent)
     p = QPainter(pm)
@@ -66,6 +71,7 @@ class MainWindow(QMainWindow):
     """Two-tab main window with top-right Settings & Help icons and live status bar."""
 
     def __init__(self, start_backend: bool = True, show_tour: bool = True) -> None:
+        """Build the main window shell, status bar, shortcuts, and lazy Experiments host."""
         super().__init__()
         self._qsettings = open_app_settings()
         self._connected = False
@@ -135,6 +141,9 @@ class MainWindow(QMainWindow):
         self._refresh_status_bar(connected=False)
 
         self._setup_shortcuts()
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            app_inst.installEventFilter(self)
 
         if start_backend:
             QTimer.singleShot(0, self.backend.start_backend)
@@ -150,13 +159,16 @@ class MainWindow(QMainWindow):
 
     @property
     def exp_view(self):  # type: ignore[no-untyped-def]  # -> ExperimentsView
+        """Return the Experiments tab widget, building it on first access."""
         return self._ensure_exp_view()
 
     @property
     def exp_view_built(self) -> bool:
+        """Return True once the lazy Experiments view has been instantiated."""
         return self._exp_view is not None
 
     def _ensure_exp_view(self):  # type: ignore[no-untyped-def]
+        """Lazily construct, theme, polish, and freeze the Experiments tab."""
         if self._exp_view is None:
             from nettrainer.gui.views.experiments import ExperimentsView
 
@@ -179,17 +191,20 @@ class MainWindow(QMainWindow):
         return self._exp_view
 
     def _on_tab_changed(self, index: int) -> None:
+        """Ensure the Experiments view exists when the user selects its tab."""
         if index == 1:
             self._ensure_exp_view()
 
     # ── Backend wiring ───────────────────────────────────────────────────────
 
     def _create_backend(self) -> TrainerBackend:
+        """Instantiate either ``LocalBackend`` or ``ServiceBackend`` from settings."""
         if self.settings.run_mode == "service":
             return ServiceBackend(self.settings.service_url, self)
         return LocalBackend(self.settings, self)
 
     def _wire_backend(self, backend: TrainerBackend) -> None:
+        """Connect all backend signals to main window and view slots."""
         backend.ready.connect(self._on_ready)
         backend.snapshot.connect(self.live_view.on_snapshot)
         backend.move_played.connect(self.live_view.on_move)
@@ -202,6 +217,7 @@ class MainWindow(QMainWindow):
         backend.connection_changed.connect(self._refresh_status_bar)
 
     def _setup_shortcuts(self) -> None:
+        """Register global keyboard shortcuts for run/pause, step, tabs, settings, and help."""
         QShortcut(QKeySequence("Space"), self, self.live_view.toggle_run)
         QShortcut(QKeySequence("N"), self, lambda: self.backend.step(None))
         QShortcut(QKeySequence("Ctrl+1"), self, lambda: self.tabs.setCurrentIndex(0))
@@ -209,39 +225,62 @@ class MainWindow(QMainWindow):
         QShortcut(QKeySequence("Ctrl+,"), self, self.open_settings)
         QShortcut(QKeySequence("F1"), self, lambda: self.open_help(None))
 
-    def keyPressEvent(self, event: QKeyEvent) -> None:
-        """Route arrow keys and WASD to human play only when no text field has focus (10.6)."""
+    def _human_direction_for_key(self, key: int) -> int | None:
+        """Map arrow keys and WASD to 2048 directions when human play is active."""
         focus = QApplication.focusWidget()
         if (
-            self.tabs.currentIndex() == 0
-            and self.live_view.is_human_mode()
-            and not isinstance(focus, (QLineEdit, QSpinBox))
+            self.tabs.currentIndex() != 0
+            or not self.live_view.is_human_mode()
+            or QApplication.activeModalWidget() is not None
+            or isinstance(focus, (QLineEdit, QSpinBox, QDoubleSpinBox, QTextEdit))
         ):
-            key_map: dict[int, int] = {
-                int(Qt.Key.Key_Up): 0,
-                int(Qt.Key.Key_W): 0,
-                int(Qt.Key.Key_Down): 1,
-                int(Qt.Key.Key_S): 1,
-                int(Qt.Key.Key_Left): 2,
-                int(Qt.Key.Key_A): 2,
-                int(Qt.Key.Key_Right): 3,
-                int(Qt.Key.Key_D): 3,
-            }
-            if event.key() in key_map:
-                self.live_view.play_human_direction(key_map[event.key()])
-                event.accept()
-                return
+            return None
+        key_map: dict[int, int] = {
+            int(Qt.Key.Key_Up): 0,
+            int(Qt.Key.Key_W): 0,
+            int(Qt.Key.Key_Down): 1,
+            int(Qt.Key.Key_S): 1,
+            int(Qt.Key.Key_Left): 2,
+            int(Qt.Key.Key_A): 2,
+            int(Qt.Key.Key_Right): 3,
+            int(Qt.Key.Key_D): 3,
+        }
+        return key_map.get(key)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        """Intercept arrow/WASD keys before combo boxes/sliders consume them in human mode."""
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and self.isActiveWindow()
+            and isinstance(event, QKeyEvent)
+        ):
+            direction = self._human_direction_for_key(event.key())
+            if direction is not None:
+                self.live_view.play_human_direction(direction)
+                return True
+        return super().eventFilter(watched, event)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        """Route arrow keys and WASD to human play only when no text field has focus (10.6)."""
+        direction = self._human_direction_for_key(event.key())
+        if direction is not None:
+            self.live_view.play_human_direction(direction)
+            event.accept()
+            return
         super().keyPressEvent(event)
 
     def _on_ready(self, evt: ReadyEvent) -> None:
+        """Mark the live view ready and display the worker's CPU thread count."""
         self.live_view.on_ready()
         self._st_threads.setText(f"{self.translator.tr_text('CPU threads')}: {evt.threads}")
 
     def _on_mcp_status(self, evt: McpStatusEvent) -> None:
+        """Cache the latest MCP status event and update the status bar indicator."""
         self._mcp_evt = evt
         self._refresh_mcp_label()
 
     def _refresh_mcp_label(self) -> None:
+        """Render the AI agents status dot text and semantic colour."""
         t, tr = self.theme_manager.tokens, self.translator.tr_text
         evt = self._mcp_evt
         if evt is None or not evt.enabled:
@@ -256,6 +295,7 @@ class MainWindow(QMainWindow):
             self._st_mcp.set_state(tr("AI agents: ready"), t["status_ok"], t["text_muted"])
 
     def _on_error(self, evt: ErrorEvent) -> None:
+        """Show translated backend errors and offer retry if the worker crashed."""
         msg = self.translator.error_text(evt.code, evt.params)
         self.statusBar().showMessage(msg, 5000)
         if evt.code == "WORKER_CRASHED":
@@ -269,18 +309,21 @@ class MainWindow(QMainWindow):
                 self.backend.start_backend()
 
     def _on_view_live(self, run_id: str) -> None:
+        """Switch to the Live training tab after loading a sweep run."""
         self.tabs.setCurrentIndex(0)
         self.statusBar().showMessage(
             self.translator.tr_text("Loaded run {run} into Live training.", run=run_id), 4000
         )
 
     def _set_tab_dot(self, index: int, active: bool) -> None:
+        """Show or clear the green activity dot icon on tab ``index``."""
         self._tab_active[index] = active
         t = self.theme_manager.tokens
         self.tabs.setTabIcon(index, _dot_icon(t["status_ok"]) if active else QIcon())
         self.tabs.setTabToolTip(index, self.translator.tr_text("Running") if active else "")
 
     def _on_theme_changed(self, tokens: dict[str, str]) -> None:
+        """Propagate updated theme tokens to views, icons, tab dots, and status bar."""
         self.live_view.apply_theme(tokens)
         if self._exp_view is not None:
             self._exp_view.apply_theme(tokens)
@@ -292,6 +335,7 @@ class MainWindow(QMainWindow):
         self._refresh_mcp_label()
 
     def _retranslate_chrome(self) -> None:
+        """Update window title, tab labels, and corner button tooltips."""
         tr = self.translator.tr_text
         self.setWindowTitle(tr("2048 Net Trainer"))
         self.tabs.setTabText(0, tr("Live training"))
@@ -300,6 +344,7 @@ class MainWindow(QMainWindow):
         self.help_btn.setToolTip(tr("Help & User Guide (F1)"))
 
     def _retranslate(self) -> None:
+        """Retranslate window chrome, views, and status bar immediately."""
         self._retranslate_chrome()
         self.live_view.retranslate()
         if self._exp_view is not None:
@@ -308,11 +353,14 @@ class MainWindow(QMainWindow):
         self._refresh_mcp_label()
 
     def _refresh_status_bar(self, connected: bool) -> None:
+        """Update connection state, run mode, and CPU thread count in the status bar."""
         self._connected = bool(connected)
         t, tr = self.theme_manager.tokens, self.translator.tr_text
         mode_lbl = tr("Local" if self.settings.run_mode == "local" else "Service")
         if connected:
             self._st_conn.set_state(tr("Connected"), t["status_ok"], t["text_muted"])
+        elif getattr(self.backend, "_proc", None) is not None:
+            self._st_conn.set_state(tr("Starting…"), t["accent_teacher"], t["text_muted"])
         else:
             self._st_conn.set_state(tr("Disconnected"), t["status_off"], t["text_muted"])
         threads = self.settings.threads or default_threads()
@@ -322,6 +370,7 @@ class MainWindow(QMainWindow):
             self._refresh_mcp_label()
 
     def open_settings(self) -> None:
+        """Open the modal Settings dialog with live-applied changes."""
         from nettrainer.gui.views.settings import SettingsDialog
 
         dlg = SettingsDialog(self.settings, self.translator, self)
@@ -329,18 +378,21 @@ class MainWindow(QMainWindow):
         dlg.exec()
 
     def open_help(self, anchor: str | None = None) -> None:
+        """Open the Help & User Guide dialog, optionally scrolled to ``anchor``."""
         from nettrainer.gui.widgets.tour import HelpDialog
 
         dlg = HelpDialog(self.translator, anchor=anchor, parent=self)
         dlg.exec()
 
     def _show_tour(self) -> None:
+        """Display the first-run guided tour dialog."""
         from nettrainer.gui.widgets.tour import GuidedTourDialog
 
         dlg = GuidedTourDialog(self)
         dlg.exec()
 
     def _apply_settings(self, new_settings: AppSettings) -> None:
+        """Persist new settings, update UI chrome, and restart the backend if mode changed."""
         mode_changed = new_settings.run_mode != self.settings.run_mode
         self.settings = new_settings
         self._save_settings(new_settings)
@@ -361,6 +413,7 @@ class MainWindow(QMainWindow):
         self._refresh_status_bar(self._connected)
 
     def _load_settings(self) -> AppSettings:
+        """Load persisted ``AppSettings`` from ``QSettings`` or return defaults."""
         raw = self._qsettings.value("app_settings_json", "", type=str)
         if isinstance(raw, str) and raw:
             try:
@@ -370,14 +423,20 @@ class MainWindow(QMainWindow):
         return AppSettings()
 
     def _save_settings(self, settings: AppSettings) -> None:
+        """Serialize and store ``settings`` in ``QSettings``."""
         self._qsettings.setValue("app_settings_json", settings.model_dump_json())
 
     def _restore_geometry(self) -> None:
+        """Restore saved window size and position if previously stored."""
         geom = self._qsettings.value("geometry")
         if geom is not None:
             self.restoreGeometry(geom)
 
     def closeEvent(self, event: object) -> None:
+        """Save window geometry and shut down the backend before closing."""
+        app_inst = QApplication.instance()
+        if app_inst is not None:
+            app_inst.removeEventFilter(self)
         self._qsettings.setValue("geometry", self.saveGeometry())
         self.backend.stop_backend()
         super().closeEvent(event)  # type: ignore[arg-type]
@@ -385,9 +444,15 @@ class MainWindow(QMainWindow):
 
 def main() -> None:
     """Entry point for the ``nettrainer`` desktop application."""
+    multiprocessing.freeze_support()
     app = QApplication(sys.argv)
     app.setApplicationName("2048 Net Trainer")
+    icon_path = gui_asset_path("assets", "nettrainer.ico")
+    if icon_path.exists():
+        app.setWindowIcon(QIcon(str(icon_path)))
     win = MainWindow(start_backend=True)
+    if icon_path.exists():
+        win.setWindowIcon(QIcon(str(icon_path)))
     win.show()
     sys.exit(app.exec())
 

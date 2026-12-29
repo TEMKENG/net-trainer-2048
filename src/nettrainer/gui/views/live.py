@@ -56,6 +56,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
         translator: Translator,
         parent: QWidget | None = None,
     ) -> None:
+        """Construct the KPI strip, 3D/2D scene, side panels, and refresh timer."""
         super().__init__(parent)
         self._backend = backend
         self._tr = translator
@@ -99,9 +100,11 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
     # ── Public API ───────────────────────────────────────────────────────────
 
     def set_backend(self, backend: TrainerBackend) -> None:
+        """Replace the active backend after switching between local and service mode."""
         self._backend = backend
 
     def set_ready(self) -> None:
+        """Enable playback controls once the backend finishes initializing."""
         self._ready = True
         self.start_btn.setEnabled(True)
         self.step_btn.setEnabled(True)
@@ -110,9 +113,11 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
     on_ready = set_ready
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Alias for ``apply_theme`` matching child widget conventions."""
         self.apply_theme(tokens)
 
     def apply_theme(self, tokens: dict[str, str]) -> None:
+        """Apply theme ``tokens`` to all widgets, icons, status dots, and text."""
         self._tokens = dict(tokens)
         self.net3d.set_tokens(tokens)
         self.board2d.set_tokens(tokens)
@@ -137,10 +142,12 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
         self._refresh_decision_text()
 
     def set_reduce_motion(self, reduce: bool) -> None:
+        """Propagate the reduced-motion preference to animated widgets."""
         self.net3d.set_reduce_motion(reduce)
         self.best_tile_bar.set_reduce_motion(reduce)
 
     def retranslate(self) -> None:
+        """Refresh every user-visible string, tooltip, legend, and axis label."""
         tr = self._tr.tr_text
         self._sync_start_button()
         self.step_btn.setText(tr("Step"))
@@ -229,12 +236,15 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
 
     @property
     def is_human_play(self) -> bool:
+        """Return True when the selected teacher is interactive human play."""
         return bool(self.teacher_combo.currentData() == "human")
 
     def is_human_mode(self) -> bool:
+        """Return True when keyboard input should drive human moves."""
         return self.is_human_play
 
     def toggle_run(self) -> None:
+        """Toggle continuous training between running and paused states."""
         if not self._ready or self.is_human_play:
             return
         if self._running:
@@ -243,6 +253,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
             self._backend.run()
 
     def handle_human_key(self, direction: int) -> None:
+        """Forward a keyboard direction press when human play mode is active."""
         if self.is_human_play:
             self._backend.step(direction)
 
@@ -251,6 +262,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
     # ── Event handlers ───────────────────────────────────────────────────────
 
     def on_snapshot(self, snap: SnapshotEvent) -> None:
+        """Hydrate controls, 3D/2D views, KPIs, and records from a full session snapshot."""
         if not self._ready:
             # The service backend has no ``ready`` event: a snapshot proves the
             # session exists and accepts commands, so enable the controls.
@@ -286,6 +298,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
         self._update_kpis(snap.stats.agreement, snap.loss, snap.stats)
 
     def on_move(self, evt: MoveEvent) -> None:
+        """Update the 3D/2D scene immediately and throttle text panel refreshes."""
         self._move_counter += 1
         self._last_move = evt
         self.board2d.set_board(evt.board, spawned_cell=evt.spawned_cell)
@@ -311,6 +324,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
             self._panel_timer.start()
 
     def _apply_panels(self) -> None:
+        """Render the latest buffered move into bars, records, KPIs, and text panels."""
         evt = self._last_move
         if evt is None:
             return
@@ -332,12 +346,14 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
         self.curve.flush_now()
 
     def on_lens(self, evt: LensEvent) -> None:
+        """Forward a Learning Lens evaluation event to its panel and curve overlay."""
         self.lens_view.on_lens(evt)
         self.curve.set_exam_points(self.lens_view.history)
 
     # ── Internal helpers ─────────────────────────────────────────────────────
 
     def _update_kpis(self, agreement: float, loss: float, stats: object) -> None:
+        """Format and display agreement, loss, score, move, and game KPI tiles."""
         fmt_f, fmt_i = self._tr.fmt_float, self._tr.fmt_int
         self.kpi_agree.set_value(f"{fmt_f(agreement * 100, 1)}%")
         self.kpi_loss.set_value(fmt_f(loss, 3))
@@ -346,6 +362,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
         self.kpi_games.set_value(fmt_i(getattr(stats, "games", 0)))
 
     def _refresh_decision_text(self) -> None:
+        """Summarize the latest network vs. teacher move verdict and regret cue."""
         tr = self._tr.tr_text
         evt = self._last_move
         if evt is None:
@@ -374,6 +391,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
             self._verdict.set_state("✕ " + tr("Miss"), t["accent_fix"], t["text"])
 
     def _refresh_progress_text(self) -> None:
+        """Show replay buffer size and queue depth under the progress chart."""
         evt = self._last_move
         if evt is None:
             self._prog_summary.setText(
@@ -389,6 +407,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
         )
 
     def _sync_start_button(self) -> None:
+        """Update the primary Start/Pause/Loading button label and icon."""
         tr = self._tr.tr_text
         if not self._ready:
             self.start_btn.setText(tr("Loading..."))
@@ -400,6 +419,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
             )
 
     def _sync_status(self) -> None:
+        """Update the top-left status dot to Starting, Training, or Paused."""
         t, tr = self._tokens, self._tr.tr_text
         if not self._ready:
             self.status_dot.set_state(tr("Starting…"), t["status_off"], t["text"])
@@ -409,12 +429,14 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
             self.status_dot.set_state(tr("Paused"), t["status_warn"], t["text"])
 
     def _on_speed_changed(self, val: int) -> None:
+        """Apply slider speed to the 3D scene, label, and live backend session."""
         speed = val / 100.0
         self.net3d.set_speed(speed)
         self._speed_value.setText(self._tr.tr_text(speed_label_key(val)))
         self._backend.update_session({"speed": speed})
 
     def _on_teacher_changed(self) -> None:
+        """Toggle human/agent controls to match the chosen teacher mode."""
         kind = self.teacher_combo.currentData()
         is_human = kind == "human"
         is_agent = kind == "agent"
@@ -424,12 +446,17 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
         self.depth_spin.setEnabled(not (is_human or is_agent))
         self.player_combo.setEnabled(not (is_human or is_agent))
         self.start_btn.setEnabled(self._ready and not is_human)
+        if is_human:
+            self.teacher_combo.clearFocus()
+            self.setFocus()
         self._backend.update_session({"teacher": kind})
 
     def _on_human_move(self, direction: int) -> None:
+        """Send a human player's button click direction to the backend."""
         self._backend.step(direction)
 
     def _on_view_mode_changed(self, use_2d: bool) -> None:
+        """Switch the central stack between the 3D network view and 2D board."""
         self._is_2d = use_2d
         self._view_stack.setCurrentWidget(self.board2d if use_2d else self.net3d)
         self._view_3d_btn.setChecked(not use_2d)
@@ -438,10 +465,12 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
         self.apply_theme(self._tokens)
 
     def _update_training(self, changes: dict[str, object]) -> None:
+        """Send training hyperparameter ``changes`` and refresh the step summary."""
         self._backend.update_session(changes)
         self._refresh_steps_text()
 
     def _refresh_steps_text(self) -> None:
+        """Rebuild the human-readable summary of what happens on each move."""
         b = self.batch_spin.value()
         s = self.steps_spin.value()
         buf = self.buf_spin.value()
@@ -468,6 +497,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
         )
 
     def _rebuild_layer_editors(self) -> None:
+        """Recreate one spin box per hidden layer to match ``_hidden_layers``."""
         while self._layer_rows_box.count():
             item = self._layer_rows_box.takeAt(0)
             w = item.widget() if item is not None else None
@@ -488,20 +518,24 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
             self._layer_rows_box.addWidget(row_w)
 
     def _set_layer_width(self, idx: int, width: int) -> None:
+        """Update the staged width of hidden layer ``idx`` before rebuilding."""
         if 0 <= idx < len(self._hidden_layers):
             self._hidden_layers[idx] = width
 
     def _add_layer(self) -> None:
+        """Append a 16-neuron hidden layer (up to 4 layers) and refresh editors."""
         if len(self._hidden_layers) < 4:
             self._hidden_layers.append(16)
             self._rebuild_layer_editors()
 
     def _remove_layer(self) -> None:
+        """Remove the last hidden layer (keeping at least 1) and refresh editors."""
         if len(self._hidden_layers) > 1:
             self._hidden_layers.pop()
             self._rebuild_layer_editors()
 
     def _confirm_rebuild(self) -> None:
+        """Confirm weight reset, clear history, and rebuild the network topology."""
         reply = QMessageBox.question(
             self,
             self._tr.tr_text("Rebuild network"),
@@ -518,6 +552,7 @@ class LiveTrainingView(LivePanelsMixin, QWidget):
             self._backend.update_session({"hidden": list(self._hidden_layers)})
 
     def _confirm_reset_records(self) -> None:
+        """Ask for confirmation before deleting stored games and all-time records."""
         reply = QMessageBox.question(
             self,
             self._tr.tr_text("Reset records"),

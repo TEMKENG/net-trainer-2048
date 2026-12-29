@@ -5,7 +5,6 @@ Always runs on CPU (D-08, FR-CPU-01). Imports only PyTorch and ``core.engine``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -13,6 +12,16 @@ import torch
 import torch.nn as nn
 
 from nettrainer.core.engine import board_to_exponents, valid_moves_mask
+from nettrainer.core.fast_model import PredictionResult, compute_decision_path
+
+__all__ = [
+    "CPU_DEVICE",
+    "Net2048",
+    "PredictionResult",
+    "compute_decision_path",
+    "encode_board",
+    "encode_boards",
+]
 
 CPU_DEVICE = torch.device("cpu")
 
@@ -37,18 +46,6 @@ def encode_boards(boards: list[int]) -> torch.Tensor:
     return torch.tensor(rows, dtype=torch.float32, device=CPU_DEVICE)
 
 
-@dataclass
-class PredictionResult:
-    """Full forward-pass output including activations and decision path."""
-
-    probs: list[float]
-    net_move: int
-    valid: list[bool]
-    activations: list[list[float]]
-    path_nodes: list[list[int]]
-    path_edges: list[list[int]]
-
-
 class Net2048(nn.Module):
     """Fully connected MLP for 2048 move imitation (FR-NET-01 to FR-NET-06).
 
@@ -56,6 +53,7 @@ class Net2048(nn.Module):
     """
 
     def __init__(self, hidden: list[int] | None = None, seed: int = 42) -> None:
+        """Build a CPU MLP (16 -> hidden -> 4) with seeded He initialization."""
         super().__init__()
         self.hidden = list(hidden) if hidden is not None else [32, 16]
         if not (1 <= len(self.hidden) <= 4):
@@ -169,61 +167,3 @@ class Net2048(nn.Module):
         model.load_state_dict(payload["state_dict"])
         model.eval()
         return model, dict(payload.get("config", {}))
-
-
-def compute_decision_path(
-    activations: list[list[float]],
-    weights: list[list[list[float]]],
-    target_output: int,
-    second_threshold: float = 0.35,
-) -> tuple[list[list[int]], list[list[int]]]:
-    """Compute the decision path from ``target_output`` down to the input layer (FR-VIS-11).
-
-    For each neuron on the path, follow the incoming connection with the largest positive
-    ``weight * activation``. Also follow the second largest if it reaches at least 35% of
-    the largest. Repeat down to layer 0 (input layer).
-
-    Args:
-        activations: List of layer activations ``[a_0, a_1, ..., a_L]``.
-        weights: List of weight matrices ``[W_0, ..., W_{L-1}]`` where
-            ``W_l[out_idx][in_idx]`` connects layer ``l`` to layer ``l+1``.
-        target_output: Output neuron index (0..3).
-        second_threshold: Minimum ratio for following the second strongest input (default 0.35).
-
-    Returns:
-        ``(nodes_per_layer, edges)`` where ``edges`` contains ``[from_layer, from_node, to_node]``.
-    """
-    num_layers = len(activations)
-    if num_layers < 2 or len(weights) != num_layers - 1:
-        return [[] for _ in range(num_layers)], []
-
-    node_sets: list[set[int]] = [set() for _ in range(num_layers)]
-    node_sets[-1].add(target_output)
-    edge_set: set[tuple[int, int, int]] = set()
-
-    for layer_idx in range(num_layers - 1, 0, -1):
-        prev_acts = activations[layer_idx - 1]
-        w_mat = weights[layer_idx - 1]
-        for dst in sorted(node_sets[layer_idx]):
-            w_row = w_mat[dst]
-            scored: list[tuple[float, int]] = []
-            for src, (w_val, a_val) in enumerate(zip(w_row, prev_acts, strict=True)):
-                contrib = w_val * a_val
-                if contrib > 0.0:
-                    scored.append((contrib, src))
-            if not scored:
-                continue
-            scored.sort(key=lambda item: item[0], reverse=True)
-            top_val, top_src = scored[0]
-            node_sets[layer_idx - 1].add(top_src)
-            edge_set.add((layer_idx - 1, top_src, dst))
-
-            if len(scored) >= 2:
-                sec_val, sec_src = scored[1]
-                if sec_val >= second_threshold * top_val:
-                    node_sets[layer_idx - 1].add(sec_src)
-                    edge_set.add((layer_idx - 1, sec_src, dst))
-
-    nodes = [sorted(s) for s in node_sets]
-    edges = [[fl, fn, tn] for (fl, fn, tn) in sorted(edge_set)]
-    return nodes, edges

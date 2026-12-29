@@ -20,7 +20,6 @@ from nettrainer.core.config import (
     default_threads,
     resolve_data_dir,
 )
-from nettrainer.core.experiments import SweepRunner
 from nettrainer.core.games import GameManager
 from nettrainer.core.messages import (
     CommandMessage,
@@ -32,11 +31,10 @@ from nettrainer.core.messages import (
 )
 from nettrainer.core.session import LiveSession
 from nettrainer.core.storage import Storage, StorageBusyError
-from nettrainer.mcpserver.http import EmbeddedMcpHttpServer
-from nettrainer.mcpserver.server import NetTrainerMcpServer
 
 
 def _is_port_free(port: int) -> bool:
+    """Return True if TCP ``port`` on loopback can be bound right now."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         try:
             s.bind(("127.0.0.1", port))
@@ -56,6 +54,7 @@ def run_worker(
     sequencer = EventSequencer()
 
     def emit(event: dict[str, Any]) -> None:
+        """Stamp ``event`` with the next sequence number and send it over the pipe."""
         with send_lock:
             sequencer.stamp(event)
             try:
@@ -91,14 +90,35 @@ def run_worker(
     session_cfg = SessionConfig()
     session_cfg.game.win_target = settings.win_target
     session_cfg.train.threads = threads
-    session: LiveSession | None = LiveSession(session_cfg, storage, game_manager, emit)
-    mcp_server = NetTrainerMcpServer(storage, game_manager, teaching_bridge=session)
-    mcp_http: EmbeddedMcpHttpServer | None = None
-    sweep_runner = SweepRunner(storage, emit=emit, threads=threads)
+    session: LiveSession | None = LiveSession(
+        session_cfg, storage, game_manager, emit, defer_torch=True
+    )
+    mcp_server: Any = None
+    mcp_http: Any = None
+    sweep_runner: Any = None
+
+    def ensure_sweep_runner() -> Any:
+        """Lazily import and construct ``SweepRunner`` only when a sweep is started."""
+        nonlocal sweep_runner
+        if sweep_runner is None:
+            from nettrainer.core.experiments import SweepRunner
+
+            sweep_runner = SweepRunner(storage, emit=emit, threads=threads)
+        return sweep_runner
+
+    def ensure_mcp_server() -> Any:
+        """Lazily construct and return the shared MCP server instance."""
+        nonlocal mcp_server
+        if mcp_server is None:
+            from nettrainer.mcpserver.server import NetTrainerMcpServer
+
+            mcp_server = NetTrainerMcpServer(storage, game_manager, teaching_bridge=session)
+        return mcp_server
 
     last_mcp_signature: tuple[Any, ...] | None = None
 
     def _mcp_signature() -> tuple[Any, ...]:
+        """Build a comparable snapshot key for detecting MCP status changes."""
         open_objs = game_manager.list_open_games()
         return (
             mcp_http is not None,
@@ -106,6 +126,7 @@ def run_worker(
         )
 
     def emit_mcp_status(port_busy: bool = False) -> None:
+        """Broadcast current MCP server availability, connected agents, and open games."""
         nonlocal last_mcp_signature
         last_mcp_signature = _mcp_signature()
         enabled = mcp_http is not None
@@ -128,12 +149,17 @@ def run_worker(
         )
 
     def toggle_mcp(allowed: bool) -> None:
+        """Start or stop the embedded MCP HTTP server according to ``allowed``."""
         nonlocal mcp_http
         if allowed and mcp_http is None:
             if not _is_port_free(settings.mcp.port):
                 emit_mcp_status(port_busy=True)
                 return
-            mcp_http = EmbeddedMcpHttpServer(mcp_server, settings.mcp.port, settings.mcp.token)
+            from nettrainer.mcpserver.http import EmbeddedMcpHttpServer
+
+            mcp_http = EmbeddedMcpHttpServer(
+                ensure_mcp_server(), settings.mcp.port, settings.mcp.token
+            )
             mcp_http.start()
             emit_mcp_status(port_busy=False)
         elif not allowed and mcp_http is not None:
@@ -201,7 +227,7 @@ def run_worker(
                                 "win_target": settings.win_target,
                             }
                         )
-                    if settings.threads is not None:
+                    if settings.threads is not None and sweep_runner is not None:
                         sweep_runner.threads = settings.threads
                     if mcp_http is not None and (
                         settings.mcp.port != old_port or settings.mcp.token != old_token
@@ -213,8 +239,9 @@ def run_worker(
                     if session is not None:
                         session.close()
                     scfg = SessionConfig.model_validate(payload)
-                    session = LiveSession(scfg, storage, game_manager, emit)
-                    mcp_server.teaching_bridge = session
+                    session = LiveSession(scfg, storage, game_manager, emit, defer_torch=True)
+                    if mcp_server is not None:
+                        mcp_server.teaching_bridge = session
                     session.emit_snapshot()
 
                 elif cmd == "update_session" and session is not None:
@@ -238,13 +265,15 @@ def run_worker(
                         session.pause(for_sweep=True)
 
                     def _after_sweep() -> None:
+                        """Resume the live session paused for this hyperparameter sweep."""
                         if session is not None:
                             session.resume_after_sweep()
 
-                    sweep_runner.start_async(space, on_done=_after_sweep)
+                    ensure_sweep_runner().start_async(space, on_done=_after_sweep)
 
                 elif cmd == "cancel_sweep":
-                    sweep_runner.cancel()
+                    if sweep_runner is not None:
+                        sweep_runner.cancel()
 
                 elif cmd == "set_agents_allowed":
                     settings.mcp.allowed = bool(payload.get("allowed", False))
@@ -262,7 +291,8 @@ def run_worker(
                 emit(ErrorEvent(code="WORKER_ERROR", params={"detail": str(exc)}).model_dump())
 
     finally:
-        sweep_runner.cancel()
+        if sweep_runner is not None:
+            sweep_runner.cancel()
         if mcp_http is not None:
             mcp_http.stop()
         if session is not None:
