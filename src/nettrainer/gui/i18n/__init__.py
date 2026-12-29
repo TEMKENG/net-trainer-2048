@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
 from PySide6.QtCore import QLocale, QObject, Signal
 
-I18N_DIR = Path(__file__).parent
+from nettrainer.gui.resources import gui_asset_path
+
+I18N_DIR = gui_asset_path("i18n")
 SUPPORTED_LANGUAGES: tuple[str, ...] = ("de", "en", "fr")
 
 
@@ -46,6 +47,7 @@ class Translator(QObject):
     language_changed = Signal(str)
 
     def __init__(self, initial_language: str = "de") -> None:
+        """Load all ``.ts`` catalogs and select the initial language and locale."""
         super().__init__()
         self._catalogs: dict[str, dict[str, str]] = {
             lang: load_ts_catalog(lang) for lang in SUPPORTED_LANGUAGES
@@ -55,14 +57,17 @@ class Translator(QObject):
 
     @property
     def language(self) -> str:
+        """Active two-letter language code (``de``, ``en``, or ``fr``)."""
         return self._language
 
     @property
     def locale(self) -> QLocale:
+        """Qt locale corresponding to the active language."""
         return self._locale
 
     @staticmethod
     def _make_locale(lang: str) -> QLocale:
+        """Return the ``QLocale`` matching language code ``lang``."""
         if lang == "de":
             return QLocale(QLocale.Language.German, QLocale.Country.Germany)
         if lang == "fr":
@@ -70,6 +75,7 @@ class Translator(QObject):
         return QLocale(QLocale.Language.English, QLocale.Country.UnitedStates)
 
     def set_language(self, lang: str) -> None:
+        """Switch the active language and emit ``language_changed``."""
         if lang not in SUPPORTED_LANGUAGES:
             lang = "en"
         self._language = lang

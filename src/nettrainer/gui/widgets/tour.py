@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -15,8 +13,9 @@ from PySide6.QtWidgets import (
 )
 
 from nettrainer.gui.i18n import Translator
+from nettrainer.gui.resources import gui_asset_path
 
-HELP_DIR = Path(__file__).resolve().parent.parent / "help"
+HELP_DIR = gui_asset_path("help")
 
 TOUR_STEPS: list[tuple[str, str]] = [
     (
@@ -46,6 +45,7 @@ class GuidedTourDialog(QDialog):
     """5-step first-start tour that can be skipped and replayed from Help (FR-HELP-01)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
+        """Build the guided tour card and Skip/Back/Next navigation controls."""
         super().__init__(parent)
         self.setWindowTitle("Quick Tour — 2048 Net Trainer")
         self.resize(460, 220)
@@ -78,6 +78,7 @@ class GuidedTourDialog(QDialog):
         self._render()
 
     def _render(self) -> None:
+        """Show the heading, body text, and button states for the current step."""
         title, text = TOUR_STEPS[self._step]
         self._heading.setText(title)
         self._body.setText(text)
@@ -85,11 +86,13 @@ class GuidedTourDialog(QDialog):
         self._next_btn.setText("Done" if self._step == len(TOUR_STEPS) - 1 else "Next")
 
     def _prev(self) -> None:
+        """Move back to the previous tour step if available."""
         if self._step > 0:
             self._step -= 1
             self._render()
 
     def _next(self) -> None:
+        """Advance to the next tour step or accept the dialog on the last step."""
         if self._step < len(TOUR_STEPS) - 1:
             self._step += 1
             self._render()
@@ -106,6 +109,7 @@ class HelpDialog(QDialog):
         anchor: str | None = None,
         parent: QWidget | None = None,
     ) -> None:
+        """Build the markdown guide browser and load the localized manual."""
         super().__init__(parent)
         self._tr = translator
         self.setWindowTitle(translator.tr_text("Help"))
@@ -129,6 +133,7 @@ class HelpDialog(QDialog):
         self.load_guide(anchor)
 
     def load_guide(self, anchor: str | None = None) -> None:
+        """Load the localized help markdown (falling back to English) and jump to ``anchor``."""
         lang = self._tr.language
         path = HELP_DIR / f"{lang}.md"
         if not path.exists():
@@ -139,5 +144,6 @@ class HelpDialog(QDialog):
             self._browser.scrollToAnchor(anchor)
 
     def _replay_tour(self) -> None:
+        """Open the 5-step guided tour dialog from step 1."""
         dlg = GuidedTourDialog(self)
         dlg.exec()
