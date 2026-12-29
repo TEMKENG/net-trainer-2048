@@ -39,6 +39,7 @@ site/
 
 # PyInstaller
 *.spec
+!packaging/nettrainer.spec
 build/
 dist/
 

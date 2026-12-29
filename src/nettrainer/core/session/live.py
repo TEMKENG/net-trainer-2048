@@ -82,6 +82,8 @@ class LiveSession(RecordMixin, TeachingMixin):
         self._torch_mod: dict[str, Any] | None = None
         self._torch_ready = threading.Event()
         self._torch_attached = False
+        self._torch_error: str | None = None
+        self._torch_error_reported = False
         self._warmed_model: Any = None
         self._warmed_optimizer: Any = None
         self._warmed_hidden: list[int] | None = None
@@ -184,6 +186,8 @@ class LiveSession(RecordMixin, TeachingMixin):
             self._warmed_model = model
             self._warmed_optimizer = opt
             self._warmed_hidden = hidden
+        except Exception as exc:
+            self._torch_error = str(exc)
         finally:
             self._torch_ready.set()
 
@@ -193,14 +197,40 @@ class LiveSession(RecordMixin, TeachingMixin):
             return True
         if not self._torch_ready.is_set():
             return False
-        rt = self._load_torch_runtime()
-        if self._warmed_model is not None and self._warmed_hidden == list(self.config.net.hidden):
-            self.model = self._warmed_model
-            self._optimizer = self._warmed_optimizer
-        else:
-            rt["seed_all"](self.config.train.seed)
-            self.model = rt["Net2048"](hidden=self.config.net.hidden, seed=self.config.train.seed)
-            self._optimizer = None
+        if self._torch_error is not None:
+            if not self._torch_error_reported:
+                self._torch_error_reported = True
+                self._emit(
+                    ErrorEvent(
+                        code="INTERNAL_ERROR",
+                        params={"detail": f"PyTorch unavailable: {self._torch_error}"},
+                    )
+                )
+            return False
+        try:
+            rt = self._load_torch_runtime()
+            if self._warmed_model is not None and self._warmed_hidden == list(
+                self.config.net.hidden
+            ):
+                self.model = self._warmed_model
+                self._optimizer = self._warmed_optimizer
+            else:
+                rt["seed_all"](self.config.train.seed)
+                self.model = rt["Net2048"](
+                    hidden=self.config.net.hidden, seed=self.config.train.seed
+                )
+                self._optimizer = None
+        except Exception as exc:
+            self._torch_error = str(exc)
+            if not self._torch_error_reported:
+                self._torch_error_reported = True
+                self._emit(
+                    ErrorEvent(
+                        code="INTERNAL_ERROR",
+                        params={"detail": f"PyTorch unavailable: {self._torch_error}"},
+                    )
+                )
+            return False
         self._warmed_model = None
         self._warmed_optimizer = None
         self._torch_attached = True

@@ -24,7 +24,7 @@ Generierte Übersicht aller Python-Module unter `src/nettrainer/`.
 | `nettrainer/core/model.py` | 169 | 6.2 | 1580 | `encode_board()`; `encode_boards()`; `Net2048` (forward, forward_with_activations, layer_weights, predict, trace_path_for, save_checkpoint, …) |
 | `nettrainer/core/session/__init__.py` | 19 | 0.4 | 107 | – |
 | `nettrainer/core/session/cli.py` | 59 | 2.3 | 579 | `cli_main()` |
-| `nettrainer/core/session/live.py` | 754 | 30.1 | 7704 | `LiveSession` (optimizer, optimizer, snapshot, emit_snapshot, run, pause, …) |
+| `nettrainer/core/session/live.py` | 784 | 31.2 | 7980 | `LiveSession` (optimizer, optimizer, snapshot, emit_snapshot, run, pause, …) |
 | `nettrainer/core/session/records.py` | 359 | 13.7 | 3497 | `RecordMixin`; `MoveStats_from_session()` |
 | `nettrainer/core/session/teaching.py` | 308 | 12.1 | 3096 | `TeachingMixin` (start_teaching_game, agent_make_move, end_teaching_game, get_teaching_game_state, preview_teaching_game, hint_teaching_game, …) |
 | `nettrainer/core/storage/__init__.py` | 33 | 1.0 | 254 | `Storage` |
