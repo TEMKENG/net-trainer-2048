@@ -31,7 +31,7 @@ jobs:
           uv run python scripts/build_index.py --check
           uv run python scripts/check_docs.py
       - name: Strict documentation build (DOCS-14)
-        run: uv run mkdocs build --strict
+        run: uv run zensical build --clean
 
   core-service-mcp-tests:
     strategy:

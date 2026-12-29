@@ -14,6 +14,6 @@ description: Merge, Konfliktlösung, Vollprüfung und Release-Vorbereitung für 
    - `uv run python -c "from nettrainer.gui.i18n import check_missing_translations; m = check_missing_translations(); assert not m, m"`
    - `uv run pytest -p no:pytest-qt tests/core tests/service tests/mcpserver tests/test_contracts.py tests/test_event_flow.py`
    - `QT_QPA_PLATFORM=offscreen uv run pytest tests/gui -m "not slow"`
-   - `uv run mkdocs build --strict`
+   - `uv run zensical build --clean`
 3. `CHANGELOG.md` (nur Kopf lesen) prüfen und ggf. aktualisieren.
 4. Push, Merge, Tagging (`v*` startet `.github/workflows/release.yaml`) und Branch-Löschung **nur** nach ausdrücklichem Auftrag, mit Nutzer-Git-Identität ohne KI-Namen.

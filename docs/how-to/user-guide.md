@@ -6,6 +6,8 @@ This guide matches the built-in help inside the application (section 11 of the r
 
 Open the app on the **Live training** tab and press **Start** (`Space`). A heuristic teacher plays 2048 while the neural network predicts each move and learns from every correction.
 
+![Live training light mode](../images/live-training-light.png)
+
 ## Reading the 3D network view
 
 - **Blue**: neuron activations and the network's predicted move arrow.
@@ -34,6 +36,8 @@ Details: [Learning Lens](../learning-lens.md).
 ## Running experiments
 
 Open the **Experiments** tab, toggle multiple values per setting, verify the cross-product run count, and press **Start experiments**. Compare runs via main effects, parallel coordinates, learning curves, and exact Shapley contributions.
+
+![Experiments tab showing main effects, Shapley contributions, and parallel coordinates](../images/experiments-dark.png)
 
 ## Shortcuts
 

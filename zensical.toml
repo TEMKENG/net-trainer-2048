@@ -1,0 +1,41 @@
+[project]
+site_name = "2048 Net Trainer"
+site_description = "Watch a PyTorch neural network learn 2048 by imitating heuristics, humans, or AI agents via MCP."
+site_url = "https://temkeng.github.io/net-trainer-2048/"
+repo_url = "https://github.com/TEMKENG/net-trainer-2048"
+repo_name = "TEMKENG/net-trainer-2048"
+exclude_docs = "CONTEXT.md"
+nav = [
+  { "Home" = "index.md" },
+  { "Features in Detail" = [
+    { "Overview" = "features/index.md" },
+    { "Live Training & 3D Network" = "features/live-training.md" },
+    { "Learning Lens" = "features/learning-lens.md" },
+    { "Experiments & Sweeps" = "features/experiments.md" },
+    { "Human Play & MCP" = "features/human-and-mcp-play.md" },
+  ] },
+  { "Architecture" = "architecture.md" },
+  { "Agent Restructuring Report" = "agent-restructuring-report.md" },
+  { "Packaging Requirements" = "packaging-requirements.md" },
+  { "Game Rules" = "game-rules.md" },
+  { "MCP Server" = "mcp.md" },
+  { "User Guide" = "how-to/user-guide.md" },
+  { "Learning Lens" = "learning-lens.md" },
+  { "Performance" = "performance.md" },
+  { "Innovation report" = "innovation-report.md" },
+  { "Decisions (ADRs)" = "adr/0001-decisions.md" },
+  { "ADR 0002: Event flow" = "adr/0002-event-flow.md" },
+  { "Requirements" = "requirements.md" },
+]
+
+[project.theme]
+features = [
+  "navigation.tabs",
+  "navigation.sections",
+  "content.code.copy",
+]
+
+[project.markdown_extensions."pymdownx.superfences"]
+custom_fences = [
+  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
+]

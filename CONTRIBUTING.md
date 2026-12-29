@@ -18,7 +18,7 @@ uv run ruff check src tests
 uv run mypy src/nettrainer
 uv run lint-imports
 uv run pytest
-uv run mkdocs build --strict
+uv run zensical build --clean
 ```
 
 ## Commit and branch rules
