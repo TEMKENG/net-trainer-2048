@@ -68,6 +68,7 @@
   <message><source>ERR_STORAGE_BUSY</source><translation>La base de données est occupée. Veuillez réessayer dans un instant.</translation></message>
   <message><source>ERR_STORAGE_NOT_WRITABLE</source><translation>Impossible d'écrire dans le dossier de données. L'entraînement continue en mémoire.</translation></message>
   <message><source>ERR_WORKER_CRASHED</source><translation>Le processus d'entraînement s'est arrêté de façon inattendue. Cliquez sur Redémarrer.</translation></message>
+  <message><source>ERR_SERVICE_UNREACHABLE</source><translation>Le service d'entraînement configuré est inaccessible. Passer en mode local ?</translation></message>
   <message><source>ERR_SWEEP_ERROR</source><translation>Impossible de lancer les expériences. Vérifiez l'espace de recherche.</translation></message>
   <message><source>+ Layer</source><translation>+ Couche</translation></message>
   <message><source>− Layer</source><translation>− Couche</translation></message>

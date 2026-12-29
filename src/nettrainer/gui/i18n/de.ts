@@ -68,6 +68,7 @@
   <message><source>ERR_STORAGE_BUSY</source><translation>Die Datenbank ist beschäftigt. Bitte versuche es gleich erneut.</translation></message>
   <message><source>ERR_STORAGE_NOT_WRITABLE</source><translation>Der Datenordner ist nicht beschreibbar. Das Training läuft im Arbeitsspeicher weiter.</translation></message>
   <message><source>ERR_WORKER_CRASHED</source><translation>Der Trainingsprozess wurde unerwartet beendet. Klicke auf Neustart.</translation></message>
+  <message><source>ERR_SERVICE_UNREACHABLE</source><translation>Der konfigurierte Trainingsdienst ist nicht erreichbar. In den lokalen Modus wechseln?</translation></message>
   <message><source>ERR_SWEEP_ERROR</source><translation>Der Experimentlauf konnte nicht gestartet werden. Prüfe den Suchraum.</translation></message>
   <message><source>+ Layer</source><translation>+ Schicht</translation></message>
   <message><source>− Layer</source><translation>− Schicht</translation></message>

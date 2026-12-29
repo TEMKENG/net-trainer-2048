@@ -307,6 +307,19 @@ class MainWindow(QMainWindow):
             )
             if ans == QMessageBox.StandardButton.Retry:
                 self.backend.start_backend()
+        elif evt.code == "SERVICE_UNREACHABLE":
+            ans = QMessageBox.warning(
+                self,
+                self.translator.tr_text("2048 Net Trainer"),
+                msg,
+                QMessageBox.StandardButton.Yes
+                | QMessageBox.StandardButton.Retry
+                | QMessageBox.StandardButton.Cancel,
+            )
+            if ans == QMessageBox.StandardButton.Yes:
+                self._apply_settings(self.settings.model_copy(update={"run_mode": "local"}))
+            elif ans == QMessageBox.StandardButton.Retry:
+                self.backend.start_backend()
 
     def _on_view_live(self, run_id: str) -> None:
         """Switch to the Live training tab after loading a sweep run."""

@@ -34,9 +34,9 @@ Generierte Übersicht aller Python-Module unter `src/nettrainer/`.
 | `nettrainer/core/teacher.py` | 374 | 11.7 | 2992 | `TeacherDecision`; `eval_corner()`; `eval_score()`; `eval_space()`; `choose_move()` |
 | `nettrainer/core/training.py` | 150 | 4.3 | 1096 | `effective_cpu_threads()`; `set_cpu_threads()`; `seed_all()`; `create_optimizer()`; `train_batch()`; `train_batch_tensors()`; `evaluate_tensors()` |
 | `nettrainer/gui/__init__.py` | 1 | 0.0 | 6 | – |
-| `nettrainer/gui/backend.py` | 439 | 16.8 | 4296 | `TrainerBackend` (start_backend, stop_backend, configure, create_session, update_session, run, …); `LocalBackend` (start_backend, stop_backend, configure, create_session, update_session, run, …); `ServiceBackend` (start_backend, stop_backend, configure, create_session, update_session, run, …) |
+| `nettrainer/gui/backend.py` | 443 | 17.0 | 4350 | `TrainerBackend` (start_backend, stop_backend, configure, create_session, update_session, run, …); `LocalBackend` (start_backend, stop_backend, configure, create_session, update_session, run, …); `ServiceBackend` (start_backend, stop_backend, configure, create_session, update_session, run, …) |
 | `nettrainer/gui/i18n/__init__.py` | 107 | 4.0 | 1035 | `load_ts_catalog()`; `check_missing_translations()`; `Translator` (language, locale, set_language, tr_text, fmt_float, fmt_int, …) |
-| `nettrainer/gui/main.py` | 461 | 19.8 | 5056 | `open_app_settings()`; `MainWindow` (exp_view, exp_view_built, eventFilter, keyPressEvent, open_settings, open_help, …); `main()` |
+| `nettrainer/gui/main.py` | 474 | 20.3 | 5208 | `open_app_settings()`; `MainWindow` (exp_view, exp_view_built, eventFilter, keyPressEvent, open_settings, open_help, …); `main()` |
 | `nettrainer/gui/resources.py` | 15 | 0.5 | 139 | `gui_asset_path()` |
 | `nettrainer/gui/theme.py` | 491 | 18.0 | 4604 | `mix()`; `tile_colors()`; `qcolor()`; `relative_luminance()`; `contrast_ratio()`; `build_stylesheet()`; `build_palette()`; `ThemeManager` (mode, tokens, is_dark, set_mode) |
 | `nettrainer/gui/views/__init__.py` | 1 | 0.0 | 4 | – |

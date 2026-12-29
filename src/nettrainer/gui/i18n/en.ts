@@ -68,6 +68,7 @@
   <message><source>ERR_STORAGE_BUSY</source><translation>The database is busy. Please try again in a moment.</translation></message>
   <message><source>ERR_STORAGE_NOT_WRITABLE</source><translation>The data folder cannot be written. Training continues in memory.</translation></message>
   <message><source>ERR_WORKER_CRASHED</source><translation>The training worker stopped unexpectedly. Click Restart to continue.</translation></message>
+  <message><source>ERR_SERVICE_UNREACHABLE</source><translation>Cannot reach the configured training service. Switch to Local mode?</translation></message>
   <message><source>ERR_SWEEP_ERROR</source><translation>Could not start the experiment sweep. Check the search space settings.</translation></message>
   <message><source>+ Layer</source><translation>+ Layer</translation></message>
   <message><source>− Layer</source><translation>− Layer</translation></message>

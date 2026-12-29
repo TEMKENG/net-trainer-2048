@@ -327,6 +327,10 @@ class ServiceBackend(TrainerBackend):
             """Update connection state and pass parsed JSON response to ``on_done``."""
             if reply.error() != QNetworkReply.NetworkError.NoError:
                 self.connection_changed.emit(False)
+                if method == "POST" and path == "/sessions":
+                    self.failed.emit(
+                        ErrorEvent(code="SERVICE_UNREACHABLE", params={"url": self._base_url})
+                    )
             elif on_done is not None:
                 raw = bytes(reply.readAll().data())
                 if raw:
