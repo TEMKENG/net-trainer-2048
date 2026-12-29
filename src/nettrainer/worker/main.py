@@ -157,11 +157,22 @@ def run_worker(
                 return
             from nettrainer.mcpserver.http import EmbeddedMcpHttpServer
 
-            mcp_http = EmbeddedMcpHttpServer(
-                ensure_mcp_server(), settings.mcp.port, settings.mcp.token
-            )
-            mcp_http.start()
-            emit_mcp_status(port_busy=False)
+            try:
+                mcp_http = EmbeddedMcpHttpServer(
+                    ensure_mcp_server(), settings.mcp.port, settings.mcp.token
+                )
+                mcp_http.start()
+                emit_mcp_status(port_busy=False)
+            except Exception as exc:
+                logging.exception("Failed to start embedded MCP HTTP server")
+                mcp_http = None
+                emit_mcp_status(port_busy=True)
+                emit(
+                    ErrorEvent(
+                        code="WORKER_ERROR",
+                        params={"detail": f"MCP server disabled: {exc}"},
+                    ).model_dump()
+                )
         elif not allowed and mcp_http is not None:
             mcp_http.stop()
             mcp_http = None

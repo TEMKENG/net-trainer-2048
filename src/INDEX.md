@@ -73,4 +73,4 @@ Generierte Übersicht aller Python-Module unter `src/nettrainer/`.
 | `nettrainer/service/routes.py` | 211 | 7.4 | 1882 | `StepRequest`; `health()`; `create_session()`; `update_session()`; `step_session()`; `run_session()`; `pause_session()`; `session_stream()`; `get_records()`; `reset_records()`; `list_games()`; `start_sweep()`; `get_sweep()`; `cancel_sweep()`; `sweep_stream()`; `download_model()` |
 | `nettrainer/service/stream.py` | 144 | 5.1 | 1309 | `EventQueue`; `StreamHub` (subscribe, unsubscribe, stamp, publish); `stream_websocket()` |
 | `nettrainer/worker/__init__.py` | 1 | 0.0 | 10 | – |
-| `nettrainer/worker/main.py` | 307 | 11.1 | 2852 | `run_worker()`; `main()` |
+| `nettrainer/worker/main.py` | 318 | 11.6 | 2966 | `run_worker()`; `main()` |
