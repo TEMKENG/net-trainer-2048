@@ -22,6 +22,7 @@ from nettrainer.gui.widgets.common import SegmentedBars, TileBadge, caption
 
 
 def _tr(translator: Translator | None, key: str, **kw: object) -> str:
+    """Translate ``key`` when a translator is provided, else format ``key`` directly."""
     if translator is None:
         return key.format(**kw) if kw else key
     return translator.tr_text(key, **kw)
@@ -31,6 +32,7 @@ class BestTileBar(QWidget):
     """Always-visible best tile triple: game, session, all time (FR-REC-10, FR-REC-11)."""
 
     def __init__(self, translator: Translator | None = None, parent: QWidget | None = None) -> None:
+        """Build the game, session, and all-time tile badges with flash timer."""
         super().__init__(parent)
         self._tr = translator
         self._reduce_motion = False
@@ -55,6 +57,7 @@ class BestTileBar(QWidget):
         self.retranslate()
 
     def retranslate(self) -> None:
+        """Refresh the heading, badge captions, and tooltip text."""
         self._title.setText(_tr(self._tr, "Best tile"))
         self._game_badge.set_label(_tr(self._tr, "game"))
         self._sess_badge.set_label(_tr(self._tr, "session"))
@@ -62,13 +65,16 @@ class BestTileBar(QWidget):
         self.setToolTip(_tr(self._tr, "Best tile in this game, this session and of all time."))
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Forward theme colour ``tokens`` to all three tile badges."""
         for b in (self._game_badge, self._sess_badge, self._all_badge):
             b.set_tokens(tokens)
 
     def set_reduce_motion(self, reduce: bool) -> None:
+        """Disable the timed session-record flash when reduced motion is enabled."""
         self._reduce_motion = reduce
 
     def update_tiles(self, triple: BestTileTriple, highlight_session: bool = False) -> None:
+        """Update badge values and optionally flash the session badge outline."""
         self._last_triple = triple
         self._game_badge.set_value(triple.game)
         sticky = self._highlight_timer.isActive()
@@ -79,10 +85,12 @@ class BestTileBar(QWidget):
             self._highlight_timer.start()
 
     def _clear_highlight(self) -> None:
+        """Clear the temporary session-record outline after the flash timer expires."""
         self._sess_badge.set_value(self._last_triple.session, highlight=False)
 
     @property
     def values(self) -> tuple[int, int, int]:
+        """Tuple of ``(game, session, all_time)`` best tile values."""
         return (self._game_badge.value, self._sess_badge.value, self._all_badge.value)
 
 
@@ -92,6 +100,7 @@ class RecordsPanel(QWidget):
     reset_requested = Signal()
 
     def __init__(self, translator: Translator, parent: QWidget | None = None) -> None:
+        """Build the session vs. all-time records grid and reset button."""
         super().__init__(parent)
         self._tr = translator
         layout = QVBoxLayout(self)
@@ -137,6 +146,7 @@ class RecordsPanel(QWidget):
         self.retranslate()
 
     def retranslate(self) -> None:
+        """Update row labels, column headers, and reset button copy."""
         tr = self._tr.tr_text
         self._reset_btn.setText(tr("Reset records"))
         self._reset_btn.setToolTip(tr("Clear all stored games and all-time records."))
@@ -148,6 +158,7 @@ class RecordsPanel(QWidget):
         self._hdr_all.setText(tr("All time"))
 
     def update_records(self, rec: RecordSummary) -> None:
+        """Format and populate session and all-time metrics from ``rec``."""
         fi, ff = self._tr.fmt_int, self._tr.fmt_float
         self._s_score.setText(fi(rec.session_score))
         self._a_score.setText(fi(rec.all_time_score))
@@ -163,6 +174,7 @@ class TileLadderWidget(QWidget):
     """How many finished games reached each tile from 256 up to the win target (FR-REC-12)."""
 
     def __init__(self, translator: Translator | None = None, parent: QWidget | None = None) -> None:
+        """Create the tile-ladder section title and segmented bar widget."""
         super().__init__(parent)
         self._tr = translator
         self._ladder: dict[int, int] = {}
@@ -177,14 +189,17 @@ class TileLadderWidget(QWidget):
         self.retranslate()
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Apply theme colour ``tokens`` to the underlying segmented bars."""
         self._bars.set_tokens(tokens)
 
     def retranslate(self) -> None:
+        """Refresh the title, empty-state text, and redraw ladder rows."""
         self._title.setText(_tr(self._tr, "Tile ladder"))
         self._bars.set_empty_text(_tr(self._tr, "No finished games yet."))
         self.update_ladder(self._ladder, self._total)
 
     def update_ladder(self, ladder: dict[int, int], total_games: int) -> None:
+        """Update ladder bars with counts and shares across ``total_games``."""
         if ladder == self._ladder and total_games == self._total and self._bars._rows:
             return
         self._ladder, self._total = dict(ladder), int(total_games)
@@ -200,4 +215,5 @@ class TileLadderWidget(QWidget):
 
     @property
     def text(self) -> str:
+        """Compact ``tile: count`` summary string for testing."""
         return " · ".join(f"{t}: {c}" for t, c in sorted(self._ladder.items()))

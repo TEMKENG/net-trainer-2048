@@ -64,21 +64,33 @@ class TeachingBridge(Protocol):
 
     def start_teaching_game(
         self, *, win_target: int, seed: int | None, agent_name: str
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Start a teaching game attached to the live training session."""
+        ...
 
     def agent_make_move(
         self, *, game_id: str, direction: int, note: str | None = None
-    ) -> dict[str, Any]: ...
+    ) -> dict[str, Any]:
+        """Submit one agent move to train the live network."""
+        ...
 
-    def end_teaching_game(self, game_id: str) -> dict[str, Any]: ...
+    def end_teaching_game(self, game_id: str) -> dict[str, Any]:
+        """Abandon an active teaching game and release the teaching slot."""
+        ...
 
-    def get_teaching_game_state(self, game_id: str) -> dict[str, Any] | None: ...
+    def get_teaching_game_state(self, game_id: str) -> dict[str, Any] | None:
+        """Return the current teaching game state, or None if not managed."""
+        ...
 
-    def preview_teaching_game(self, game_id: str) -> dict[str, Any] | None: ...
+    def preview_teaching_game(self, game_id: str) -> dict[str, Any] | None:
+        """Return move previews for an active teaching game, or None."""
+        ...
 
     def hint_teaching_game(
         self, game_id: str, heuristic: str, look_ahead: int
-    ) -> dict[str, Any] | None: ...
+    ) -> dict[str, Any] | None:
+        """Return a teacher heuristic hint for a teaching game, or None."""
+        ...
 
 
 _GAME_STATE_SCHEMA: dict[str, Any] = {
@@ -368,6 +380,7 @@ PROMPTS_LIST: list[dict[str, Any]] = [
 
 
 def _tool_ok(structured: dict[str, Any], text: str) -> dict[str, Any]:
+    """Build a successful MCP tool result with text and structured content."""
     return {
         "content": [{"type": "text", "text": text}],
         "structuredContent": structured,
@@ -376,6 +389,7 @@ def _tool_ok(structured: dict[str, Any], text: str) -> dict[str, Any]:
 
 
 def _tool_error(code: str, message: str, extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Build a standardized MCP tool error payload carrying ``error_code``."""
     payload: dict[str, Any] = {"error_code": code, "message": message}
     if extra:
         payload.update(extra)

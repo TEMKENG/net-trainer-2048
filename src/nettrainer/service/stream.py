@@ -23,21 +23,25 @@ class EventQueue(asyncio.Queue):  # type: ignore[type-arg]
     """
 
     def __init__(self, limit: int = QUEUE_SOFT_LIMIT) -> None:
+        """Initialize the queue with a soft cap on queued coalescable events."""
         self.limit = limit
         self.dropped = 0
         self._coalescable = 0
         super().__init__(maxsize=0)
 
     def _init(self, maxsize: int) -> None:
+        """Initialize the backing deque for FIFO ordering with selective shedding."""
         self._queue: collections.deque[dict[str, Any]] = collections.deque()
 
     def _get(self) -> dict[str, Any]:
+        """Pop the oldest event and decrement the coalescable count when applicable."""
         item = self._queue.popleft()
         if not is_critical_event(item):
             self._coalescable -= 1
         return item
 
     def _put(self, item: dict[str, Any]) -> None:
+        """Append ``item``, dropping the oldest non-critical event when over ``limit``."""
         self._queue.append(item)
         if is_critical_event(item):
             return
@@ -60,11 +64,13 @@ class StreamHub:
     """Thread-safe pub/sub hub bridging background training threads to FastAPI WebSockets."""
 
     def __init__(self) -> None:
+        """Initialize empty channel subscriber sets and per-channel sequencers."""
         self._lock = threading.Lock()
         self._channels: dict[str, set[Subscription]] = {}
         self._sequencers: dict[str, EventSequencer] = {}
 
     def _sequencer(self, channel: str) -> EventSequencer:
+        """Return or create the monotonic sequencer for ``channel``."""
         with self._lock:
             seq = self._sequencers.get(channel)
             if seq is None:

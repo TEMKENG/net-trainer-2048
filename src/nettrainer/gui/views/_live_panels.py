@@ -71,6 +71,7 @@ class CollapsiblePanel(QFrame):
         collapsed: bool = False,
         parent: QWidget | None = None,
     ) -> None:
+        """Build the collapsible header, help icon button, and body container."""
         super().__init__(parent)
         self.setProperty("panel", True)
         self._anchor = anchor
@@ -110,27 +111,34 @@ class CollapsiblePanel(QFrame):
 
     @property
     def collapsed(self) -> bool:
+        """Return True when the panel body is currently hidden."""
         return self._collapsed
 
     def set_title(self, title: str) -> None:
+        """Update the header title text and refresh the toggle chevron."""
         self._title_text = title
         self._refresh_header()
 
     def set_help_tooltip(self, text: str) -> None:
+        """Set the tooltip shown on the contextual help icon button."""
         self._help_btn.setToolTip(text)
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Recolour the help icon from the active theme ``tokens``."""
         self._help_btn.setIcon(make_icon("help", tokens["text_muted"], 16))
 
     def set_collapsed(self, collapsed: bool) -> None:
+        """Show or hide the panel body and update the header chevron."""
         self._collapsed = collapsed
         self.body.setVisible(not collapsed)
         self._refresh_header()
 
     def _refresh_header(self) -> None:
+        """Format the toggle button label with its expand/collapse chevron."""
         self._toggle.setText(f"{'▸' if self._collapsed else '▾'}  {self._title_text}")
 
     def _on_toggle(self) -> None:
+        """Flip the collapsed state when the header button is clicked."""
         self.set_collapsed(not self._collapsed)
 
 
@@ -155,6 +163,7 @@ class LivePanelsMixin:
         def _confirm_rebuild(self) -> None: ...
 
     def _build_kpi_strip(self) -> QFrame:
+        """Create the top status strip holding run dot, KPI tiles, and best-tile badges."""
         strip = QFrame()
         strip.setProperty("strip", True)
         lay = QHBoxLayout(strip)
@@ -177,6 +186,7 @@ class LivePanelsMixin:
         return strip
 
     def _build_scene(self) -> QWidget:
+        """Create the central 3D/2D scene card, legend, playback bar, and human bar."""
         scene_card = QFrame()
         scene_card.setProperty("card", True)
         lay = QVBoxLayout(scene_card)
@@ -260,12 +270,14 @@ class LivePanelsMixin:
         return scene_card
 
     def _panel(self, key: str, anchor: str, collapsed: bool) -> CollapsiblePanel:
+        """Instantiate, wire, and register a collapsible side panel by translation ``key``."""
         panel = CollapsiblePanel(self._tr.tr_text(key), anchor, collapsed=collapsed)
         panel.help_requested.connect(self.help_requested.emit)
         self._panels.append((panel, key))
         return panel
 
     def _build_side_panels(self) -> QWidget:
+        """Create the scrollable right column with decision, lens, progress, and settings."""
         self._panels: list[tuple[CollapsiblePanel, str]] = []
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)

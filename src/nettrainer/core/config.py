@@ -95,6 +95,7 @@ class NetConfig(BaseModel):
     @field_validator("hidden")
     @classmethod
     def validate_hidden(cls, value: list[int]) -> list[int]:
+        """Ensure 1 to 4 hidden layers, each with 2 to 128 neurons."""
         if not (1 <= len(value) <= 4):
             raise ValueError("hidden must have between 1 and 4 layers")
         for width in value:
@@ -213,6 +214,7 @@ class SearchSpace(BaseModel):
     @field_validator("lr")
     @classmethod
     def validate_lrs(cls, values: list[float]) -> list[float]:
+        """Require a non-empty list of learning rates in ``(0, 1]``."""
         if not values:
             raise ValueError("lr list must not be empty")
         for v in values:
@@ -223,6 +225,7 @@ class SearchSpace(BaseModel):
     @field_validator("batch_size")
     @classmethod
     def validate_batches(cls, values: list[int]) -> list[int]:
+        """Require a non-empty list of batch sizes in ``[1, 512]``."""
         if not values:
             raise ValueError("batch_size list must not be empty")
         for v in values:
@@ -233,6 +236,7 @@ class SearchSpace(BaseModel):
     @field_validator("epochs")
     @classmethod
     def validate_epochs(cls, values: list[int]) -> list[int]:
+        """Require a non-empty list of epoch counts in ``[1, 300]``."""
         if not values:
             raise ValueError("epochs list must not be empty")
         for v in values:
@@ -243,6 +247,7 @@ class SearchSpace(BaseModel):
     @field_validator("hidden")
     @classmethod
     def validate_hiddens(cls, values: list[list[int]]) -> list[list[int]]:
+        """Require a non-empty list of architectures valid under ``NetConfig``."""
         if not values:
             raise ValueError("hidden list must not be empty")
         for arch in values:
@@ -252,6 +257,7 @@ class SearchSpace(BaseModel):
     @field_validator("depth")
     @classmethod
     def validate_depths(cls, values: list[int]) -> list[int]:
+        """Require a non-empty list of teacher look-ahead depths in ``[1, 10]``."""
         if not values:
             raise ValueError("depth list must not be empty")
         for d in values:

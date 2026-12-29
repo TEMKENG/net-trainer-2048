@@ -66,10 +66,12 @@ class RecordMixin:
         lens: LensController
 
     def _next_seq(self) -> int:
+        """Increment and return the session-local event sequence counter."""
         self._seq += 1
         return self._seq
 
     def _emit(self, model_obj: Any) -> None:
+        """Serialize and emit an event, flushing paced records before snapshot or game-over."""
         if isinstance(model_obj, (GameOverEvent, SnapshotEvent)):
             # Latest paced record values always precede game_over / snapshot.
             self._flush_pending_records()
@@ -111,6 +113,7 @@ class RecordMixin:
         self._record_pending[key] = evt
 
     def _flush_pending_records(self) -> None:
+        """Emit all deferred record updates immediately and stamp their last-emit timestamps."""
         if not self._record_pending:
             return
         pending = list(self._record_pending.items())
@@ -123,6 +126,7 @@ class RecordMixin:
             self._emit_raw(data)
 
     def _active_player(self) -> str:
+        """Return the effective player label (``human``, ``agent``, or configured player)."""
         if self.config.teacher.kind == "human":
             return "human"
         if self.config.teacher.kind == "agent":
@@ -130,11 +134,13 @@ class RecordMixin:
         return self.config.player
 
     def _current_agreement(self) -> float:
+        """Mean agreement over the rolling window (0.0 before any moves)."""
         if not self._agreement_window:
             return 0.0
         return sum(self._agreement_window) / len(self._agreement_window)
 
     def _build_record_summary(self, agent_name: str | None = None) -> RecordSummary:
+        """Combine in-memory session records with SQLite all-time records into one summary."""
         player = self._active_player()
         target = self.config.game.win_target
         all_time = self.storage.get_records(
@@ -161,6 +167,7 @@ class RecordMixin:
         )
 
     def _start_new_internal_game(self) -> None:
+        """Start the next internal game (or wait when the teacher is an external AI agent)."""
         if self.config.teacher.kind == "agent":
             # In agent-teacher mode, wait for an agent to call start_game(teach_network=True)
             self.current_game = None
@@ -293,6 +300,7 @@ class RecordMixin:
         return new_session_tile
 
     def _record_finished_game_ladder(self, game: GameRecord) -> None:
+        """Increment total games and update tile-ladder counters for a finished game."""
         self._total_games += 1
         bt = game.best_tile
         for tile in self._session_tile_ladder:
@@ -300,6 +308,7 @@ class RecordMixin:
                 self._session_tile_ladder[tile] += 1
 
     def _build_snapshot_locked(self) -> SnapshotEvent:
+        """Assemble a full ``SnapshotEvent`` from the session thread's current state."""
         board_list = (
             board_to_list(self.current_game.board) if self.current_game is not None else [0] * 16
         )

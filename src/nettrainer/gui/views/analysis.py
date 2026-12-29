@@ -18,10 +18,12 @@ _METRIC_MAP = {"agreement": "val_acc", "loss": "val_loss", "score": "score_mean"
 
 
 def _canon(v: Any) -> Any:
+    """Convert list hyperparameter values to hashable tuples for grouping."""
     return tuple(v) if isinstance(v, list) else v
 
 
 def _fmt(v: Any) -> str:
+    """Format a scalar or sequence hyperparameter value as a compact label."""
     return ",".join(str(x) for x in v) if isinstance(v, (list, tuple)) else str(v)
 
 
@@ -29,6 +31,7 @@ class AnalysisSummaryWidget(QWidget):
     """Main effects per setting (bars with range) and Shapley contributions of a run."""
 
     def __init__(self, translator: Any = None, parent: QWidget | None = None) -> None:
+        """Create stacked main-effects and Shapley bar sections."""
         super().__init__(parent)
         self._tr = translator
         layout = QVBoxLayout(self)
@@ -47,11 +50,13 @@ class AnalysisSummaryWidget(QWidget):
         self.retranslate()
 
     def _t(self, key: str, **kw: object) -> str:
+        """Translate ``key`` with optional formatting keywords."""
         if self._tr is None:
             return key.format(**kw) if kw else key
         return str(self._tr.tr_text(key, **kw))
 
     def retranslate(self) -> None:
+        """Refresh headings, empty-state text, and recompute displayed analysis."""
         self._effects_title.setText(self._t("Effect of each setting"))
         self._effects.set_empty_text(self._t("Main effects will appear here once runs finish."))
         self._shapley.set_empty_text(
@@ -60,6 +65,7 @@ class AnalysisSummaryWidget(QWidget):
         self.update_analysis(*self._last)
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Apply theme colour ``tokens`` to both bar charts."""
         self._effects.set_tokens(tokens)
         self._shapley.set_tokens(tokens)
 
@@ -69,6 +75,7 @@ class AnalysisSummaryWidget(QWidget):
         metric: str,
         selected_run_id: str | None,
     ) -> None:
+        """Alias for ``update_analysis`` matching the panel API."""
         self.update_analysis(runs, metric, selected_run_id)
 
     def update_analysis(
@@ -77,6 +84,7 @@ class AnalysisSummaryWidget(QWidget):
         metric: str,
         selected_run_id: str | None,
     ) -> None:
+        """Recompute main-effect averages and exact Shapley contributions for the selected run."""
         self._last = (runs, metric, selected_run_id)
         mkey = _METRIC_MAP.get(metric, "val_acc")
         valid = [r for r in runs if r.get("status") == "done" and r.get(mkey) is not None]
@@ -122,6 +130,7 @@ class AnalysisSummaryWidget(QWidget):
         denom = float(fact[n])
 
         def v_sub(mask: int) -> float:
+            """Average metric over completed runs matching the coalition bitmask."""
             if mask == 0:
                 return overall
             idxs = [i for i in range(n) if (mask >> i) & 1]
@@ -167,6 +176,7 @@ class AnalysisSummaryWidget(QWidget):
 
     @property
     def effects_text(self) -> str:
+        """Pipe-joined summary of main-effect rows for testing and accessibility."""
         return " | ".join(f"{r[0]}: {r[2]}" for r in self._effects._rows)
 
 

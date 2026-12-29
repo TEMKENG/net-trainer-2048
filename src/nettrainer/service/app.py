@@ -37,6 +37,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        """Stop active sessions, cancel sweeps, and close storage on app shutdown."""
         yield
         for sess in list(app.state.sessions.values()):
             sess.stop()

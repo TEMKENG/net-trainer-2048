@@ -130,6 +130,7 @@ def eval_space(board: int) -> float:
 
 
 def _evaluate_leaf(board: int, heuristic: str, gained: int) -> float:
+    """Dispatch a leaf-node evaluation to the named heuristic (``corner``, ``score``, ``space``)."""
     if heuristic == "corner":
         return eval_corner(board)
     if heuristic == "score":

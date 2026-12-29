@@ -28,6 +28,7 @@ class HumanPlayControls(QWidget):
         translator: Translator | None = None,
         parent: QWidget | None = None,
     ) -> None:
+        """Create the four arrow direction buttons and hint label."""
         super().__init__(parent)
         self._tr = translator
         self._is_2d = False
@@ -48,12 +49,15 @@ class HumanPlayControls(QWidget):
         self.retranslate()
 
     def _t(self, key: str) -> str:
+        """Translate ``key`` if a translator is attached, else return it unchanged."""
         return self._tr.tr_text(key) if self._tr is not None else key
 
     def set_2d_mode(self, is_2d: bool) -> None:
+        """Record whether the board is currently displayed in 2D mode."""
         self._is_2d = is_2d
 
     def retranslate(self) -> None:
+        """Refresh hint label text and button tooltips for the active language."""
         self._hint.setText(self._t("Your move: arrow keys, WASD or the buttons."))
         for btn, tip in self._buttons:
             btn.setToolTip(self._t(tip))

@@ -282,6 +282,7 @@ class SweepRunner:
         *,
         threads: int | None = None,
     ) -> None:
+        """Configure a sweep runner writing to ``storage`` and forwarding events to ``emit``."""
         self.storage = storage
         self._emit_raw = emit
         self.threads = threads if threads is not None else default_threads()
@@ -291,6 +292,7 @@ class SweepRunner:
         self.active_sweep_id: str | None = None
 
     def _emit(self, evt: Any) -> None:
+        """Attach a monotonic sequence number and forward the serialized event dict."""
         self._seq += 1
         data = evt.model_dump()
         data["seq"] = self._seq
@@ -301,6 +303,7 @@ class SweepRunner:
         self._cancel.set()
 
     def is_running(self) -> bool:
+        """Return True while the background sweep thread is still alive."""
         return self._thread is not None and self._thread.is_alive()
 
     def start_async(
@@ -316,6 +319,7 @@ class SweepRunner:
         self.active_sweep_id = sid
 
         def _worker() -> None:
+            """Execute ``run_sync`` on the background thread and clear ``active_sweep_id``."""
             try:
                 self.run_sync(space, sweep_id=sid)
             finally:
@@ -363,6 +367,7 @@ class SweepRunner:
             if ds_key not in datasets:
 
                 def _on_ds_prog(col: int, tot: int, t_bt: int) -> None:
+                    """Emit a ``dataset``-phase progress event for the active sweep run."""
                     self._emit(
                         SweepProgressEvent(
                             sweep_id=sid,

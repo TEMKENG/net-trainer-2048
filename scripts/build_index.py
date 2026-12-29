@@ -51,13 +51,15 @@ def render_index(root: Path) -> str:
         HEADER,
         "# src/INDEX.md — Modul- und Symbolindex\n\n",
         "Generierte Übersicht aller Python-Module unter `src/nettrainer/`.\n\n",
-        "| Modul | Zeilen | KB | Öffentliche Klassen & Funktionen |\n",
-        "|---|---:|---:|---|\n",
+        "| Modul | Zeilen | KB | ~tok | Öffentliche Klassen & Funktionen |\n",
+        "|---|---:|---:|---:|---|\n",
     ]
     for f in files:
         rel = f.relative_to(root / "src").as_posix()
         lines, size_b, syms = _extract_symbols(f)
-        rows.append(f"| `{rel}` | {lines} | {size_b / 1024:.1f} | {syms} |\n")
+        rows.append(
+            f"| `{rel}` | {lines} | {size_b / 1024:.1f} | {size_b // 4} | {syms} |\n"
+        )
     return "".join(rows)
 
 

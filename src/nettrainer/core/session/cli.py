@@ -40,6 +40,7 @@ def cli_main(argv: list[str] | None = None) -> int:
     last_stats: dict[str, Any] = {}
 
     def _on_evt(evt: dict[str, Any]) -> None:
+        """Cache the latest ``stats`` payload from emitted move events for progress printing."""
         if evt.get("type") == "move":
             last_stats.update(evt.get("stats", {}))
 

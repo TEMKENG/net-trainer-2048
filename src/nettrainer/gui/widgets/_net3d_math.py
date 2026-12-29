@@ -51,6 +51,7 @@ def animation_duration_for_speed(speed: float) -> float:
 
 
 def _grid_coords(count: int, span: float = 2.1) -> np.ndarray:
+    """Arrange ``count`` neuron positions evenly on a centered 2D square grid."""
     cols = max(1, math.ceil(math.sqrt(count)))
     rows = max(1, math.ceil(count / cols))
     out = np.zeros((count, 2), dtype=np.float64)

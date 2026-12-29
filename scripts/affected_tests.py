@@ -11,8 +11,15 @@ MAX_FILES = 8
 
 DIRECT_MAP: dict[str, list[str]] = {
     "src/nettrainer/core/engine.py": ["tests/core/test_engine.py"],
+    "src/nettrainer/core/fast_model.py": [
+        "tests/core/test_ml_correctness.py",
+        "tests/core/test_model_training_session.py",
+    ],
+    "src/nettrainer/core/buffer.py": [
+        "tests/core/test_ml_correctness.py",
+        "tests/core/test_model_training_session.py",
+    ],
     "src/nettrainer/core/teacher.py": ["tests/core/test_teacher.py"],
-    "src/nettrainer/core/lens.py": ["tests/core/test_lens.py"],
     "src/nettrainer/core/model.py": [
         "tests/core/test_ml_correctness.py",
         "tests/core/test_model_training_session.py",
@@ -21,7 +28,6 @@ DIRECT_MAP: dict[str, list[str]] = {
         "tests/core/test_ml_correctness.py",
         "tests/core/test_model_training_session.py",
     ],
-    "src/nettrainer/core/storage.py": ["tests/core/test_storage_experiments_analysis.py"],
     "src/nettrainer/core/experiments.py": ["tests/core/test_storage_experiments_analysis.py"],
     "src/nettrainer/core/analysis.py": ["tests/core/test_storage_experiments_analysis.py"],
     "src/nettrainer/core/games.py": [
@@ -33,6 +39,8 @@ DIRECT_MAP: dict[str, list[str]] = {
 }
 
 PREFIX_MAP: list[tuple[str, list[str]]] = [
+    ("src/nettrainer/core/storage/", ["tests/core/test_storage_experiments_analysis.py"]),
+    ("src/nettrainer/core/lens/", ["tests/core/test_lens.py"]),
     (
         "src/nettrainer/core/session/",
         [
@@ -44,6 +52,8 @@ PREFIX_MAP: list[tuple[str, list[str]]] = [
     ("src/nettrainer/service/", ["tests/service/test_service.py", "tests/test_event_flow.py"]),
     ("src/nettrainer/mcpserver/", ["tests/mcpserver/test_mcpserver.py"]),
     ("src/nettrainer/worker/", ["tests/test_event_flow.py", "tests/gui/test_gui.py"]),
+    ("src/nettrainer/gui/views/experiments/", ["tests/gui/test_gui.py"]),
+    ("src/nettrainer/gui/widgets/common/", ["tests/gui/test_design_system.py", "tests/gui/test_gui.py"]),
     (
         "src/nettrainer/gui/theme.py",
         ["tests/gui/test_design_system.py", "tests/gui/test_gui.py"],

@@ -166,6 +166,7 @@ def relative_luminance(hex_color: str) -> float:
     r, g, b = (int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4))
 
     def _lin(c: float) -> float:
+        """Linearize a normalized sRGB channel value for luminance calculation."""
         return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
 
     return 0.2126 * _lin(r) + 0.7152 * _lin(g) + 0.0722 * _lin(b)
@@ -435,6 +436,7 @@ class ThemeManager(QObject):
     theme_changed = Signal(dict)
 
     def __init__(self, initial_mode: str = "system") -> None:
+        """Resolve the initial theme tokens without yet polishing the app."""
         super().__init__()
         self._mode = initial_mode
         self._tokens = self._resolve_tokens(initial_mode)
@@ -442,17 +444,21 @@ class ThemeManager(QObject):
 
     @property
     def mode(self) -> str:
+        """Configured theme mode (``system``, ``light``, or ``dark``)."""
         return self._mode
 
     @property
     def tokens(self) -> dict[str, str]:
+        """Copy of the active colour token dictionary."""
         return dict(self._tokens)
 
     @property
     def is_dark(self) -> bool:
+        """Return True when the resolved palette is the dark theme."""
         return self._tokens["bg"] == DARK_TOKENS["bg"]
 
     def _resolve_tokens(self, mode: str) -> dict[str, str]:
+        """Map ``mode`` (or the OS colour scheme for ``system``) to theme tokens."""
         if mode == "dark":
             return dict(DARK_TOKENS)
         if mode == "light":
@@ -465,6 +471,7 @@ class ThemeManager(QObject):
         return dict(LIGHT_TOKENS)
 
     def set_mode(self, mode: str) -> None:
+        """Apply ``mode``'s palette/stylesheet when changed and emit ``theme_changed``."""
         if mode not in ("system", "light", "dark"):
             mode = "system"
         self._mode = mode

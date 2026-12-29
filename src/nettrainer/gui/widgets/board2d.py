@@ -13,6 +13,7 @@ class Board2DWidget(QWidget):
     """Renders the 4x4 board in the classic look in both themes; marks the new tile."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
+        """Initialize an empty 4x4 board with cached tile fonts."""
         super().__init__(parent)
         self._board: list[int] = [0] * 16
         self._spawned_cell: int | None = None
@@ -21,6 +22,7 @@ class Board2DWidget(QWidget):
         self.setMinimumSize(300, 300)
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Apply updated theme ``tokens`` and repaint the board."""
         self._tokens = dict(tokens)
         self.update()
 
@@ -31,6 +33,7 @@ class Board2DWidget(QWidget):
         self.update()
 
     def _font(self, px: int) -> QFont:
+        """Return a cached bold tile font sized to ``px`` pixels."""
         f = self._fonts.get(px)
         if f is None:
             f = QFont(FONT_FAMILY_QT)
@@ -40,6 +43,7 @@ class Board2DWidget(QWidget):
         return f
 
     def paintEvent(self, _event: QPaintEvent) -> None:
+        """Paint the rounded board frame, classic 2048 tiles, and spawned-tile outline."""
         t = self._tokens
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)

@@ -352,6 +352,7 @@ _NEVER_COALESCED_PLAYERS = frozenset({"human", "agent"})
 
 
 def _is_coalescable_move(evt: dict[str, Any]) -> bool:
+    """Return True for non-human, non-agent move events eligible for coalescing."""
     return evt.get("type") == "move" and evt.get("player") not in _NEVER_COALESCED_PLAYERS
 
 
@@ -433,14 +434,17 @@ class EventSequencer:
     """
 
     def __init__(self) -> None:
+        """Initialize the sequence counter at zero with a thread lock."""
         self._lock = threading.Lock()
         self._seq = 0
 
     @property
     def last(self) -> int:
+        """Most recently assigned sequence number (0 before the first call)."""
         return self._seq
 
     def next(self) -> int:
+        """Atomically increment and return the next sequence number."""
         with self._lock:
             self._seq += 1
             return self._seq

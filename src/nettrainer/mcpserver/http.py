@@ -45,6 +45,7 @@ def make_mcp_http_handler(
     """Create a Starlette/FastAPI-compatible async endpoint handler for ``/mcp``."""
 
     async def mcp_endpoint(request: Request) -> Response:
+        """Validate origin and bearer token, then dispatch JSON-RPC requests."""
         origin = request.headers.get("origin")
         if not is_local_origin(origin):
             return JSONResponse(
@@ -109,6 +110,7 @@ class EmbeddedMcpHttpServer:
     """Runs the local MCP Streamable HTTP endpoint on ``127.0.0.1`` in a daemon thread."""
 
     def __init__(self, mcp_server: NetTrainerMcpServer, port: int, token: str) -> None:
+        """Store server instance, loopback port, and required bearer token."""
         self.mcp_server = mcp_server
         self.port = port
         self.token = token
@@ -116,6 +118,7 @@ class EmbeddedMcpHttpServer:
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
+        """Start the uvicorn HTTP server on a background daemon thread."""
         app = create_mcp_asgi_app(self.mcp_server, self.token)
         config = uvicorn.Config(
             app,
@@ -133,6 +136,7 @@ class EmbeddedMcpHttpServer:
         self._thread.start()
 
     def stop(self) -> None:
+        """Signal uvicorn to exit and join the server thread briefly."""
         if self._server is not None:
             self._server.should_exit = True
         if self._thread is not None and self._thread.is_alive():

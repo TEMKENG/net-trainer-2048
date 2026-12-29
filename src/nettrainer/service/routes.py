@@ -38,6 +38,7 @@ def create_session(cfg: SessionConfig, request: Request) -> dict[str, Any]:
     hub = state.hub
 
     def _emit(evt: dict[str, Any]) -> None:
+        """Publish a live session event to its WebSocket channel."""
         hub.publish(f"session:{session.session_id}", evt)
 
     session = LiveSession(cfg, state.storage, GameManager(state.storage), _emit)
@@ -49,6 +50,7 @@ def create_session(cfg: SessionConfig, request: Request) -> dict[str, Any]:
 
 
 def _get_session(request: Request, session_id: str) -> LiveSession:
+    """Look up an active session by ID or raise HTTP 404."""
     session: LiveSession | None = request.app.state.sessions.get(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="SESSION_NOT_FOUND")
@@ -145,6 +147,7 @@ def start_sweep(space: SearchSpace, request: Request) -> dict[str, Any]:
     active: LiveSession | None = state.active_session
 
     def _emit(evt: dict[str, Any]) -> None:
+        """Publish a sweep event to its corresponding WebSocket channel."""
         sid = evt.get("sweep_id")
         if sid:
             hub.publish(f"sweep:{sid}", evt)

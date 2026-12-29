@@ -42,6 +42,7 @@ class LearningCurveWidget(QWidget):
     """Live agreement over moves (with best-tile marks) or multi-run epoch curves."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
+        """Initialize ring buffers and a 5 Hz redraw coalescing timer."""
         super().__init__(parent)
         self._tokens = dict(LIGHT_TOKENS)
         self._x = np.zeros(MAX_POINTS, dtype=np.float64)
@@ -76,15 +77,18 @@ class LearningCurveWidget(QWidget):
 
     @property
     def is_built(self) -> bool:
+        """Return True once the lazy pyqtgraph ``PlotWidget`` has been created."""
         return self._plot is not None
 
     def showEvent(self, event: QShowEvent) -> None:
+        """Schedule lazy pyqtgraph construction shortly after first becoming visible."""
         super().showEvent(event)
         if self._plot is None:
             # Load pyqtgraph (~0.8 s) once the first frames are on screen.
             QTimer.singleShot(LAZY_PLOT_DELAY_MS, self.ensure_plot)
 
     def ensure_plot(self) -> Any:
+        """Lazily import pyqtgraph, build the plot widget, and render queued data."""
         if self._plot is not None:
             return self._plot
         import pyqtgraph as pg
@@ -108,6 +112,7 @@ class LearningCurveWidget(QWidget):
         return self._plot
 
     def _make_live_items(self) -> None:
+        """Create live curve, best-tile scatter, exam accuracy curve, and legend."""
         import pyqtgraph as pg
 
         t = self._tokens
@@ -143,6 +148,7 @@ class LearningCurveWidget(QWidget):
         self._plot.setLabel("bottom", self._axis_labels[1])
 
     def _apply_style(self) -> None:
+        """Reapply theme pens, brushes, and legend colours to the plot."""
         if self._plot is None:
             return
         import pyqtgraph as pg
@@ -163,6 +169,7 @@ class LearningCurveWidget(QWidget):
     # ---- Public API ---------------------------------------------------------
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Store updated theme ``tokens`` and schedule a styled redraw."""
         self._tokens = dict(tokens)
         self._apply_style()
         self._drawn_markers = []
@@ -170,6 +177,7 @@ class LearningCurveWidget(QWidget):
         self._schedule()
 
     def set_axis_labels(self, left: str, bottom: str) -> None:
+        """Update Y and X axis labels immediately if the plot exists."""
         self._axis_labels = (left, bottom)
         if self._plot is not None and self._curve is not None:
             self._plot.setLabel("left", left)
@@ -208,18 +216,22 @@ class LearningCurveWidget(QWidget):
         self._schedule()
 
     def flush_now(self) -> None:
+        """Stop the coalescing timer and push pending curve data immediately."""
         self._redraw.stop()
         self._flush()
 
     @property
     def point_count(self) -> int:
+        """Number of valid samples currently stored in the ring buffer."""
         return self._n
 
     def _schedule(self) -> None:
+        """Start the coalescing timer when built and not already pending."""
         if self._plot is not None and not self._redraw.isActive():
             self._redraw.start()
 
     def _flush(self) -> None:
+        """Upload buffered curve, exam overlay, and marker updates to pyqtgraph."""
         if self._plot is None or self._curve is None or not self._dirty:
             return
         import pyqtgraph as pg
@@ -247,6 +259,7 @@ class LearningCurveWidget(QWidget):
             self._marker_texts.append(txt)
 
     def clear(self) -> None:
+        """Reset all buffered points and markers and rebuild live plot items."""
         self._n = 0
         self._markers.clear()
         self._dirty = True

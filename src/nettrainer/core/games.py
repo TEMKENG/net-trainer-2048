@@ -75,6 +75,7 @@ class GameError(RuntimeError):
     """Structured domain error carrying an MCP/UI error code (9.9.5)."""
 
     def __init__(self, code: str, message: str, params: dict[str, Any] | None = None) -> None:
+        """Create a structured error with a stable ``code`` and optional template ``params``."""
         super().__init__(message)
         self.code = code
         self.message = message
@@ -176,6 +177,7 @@ class GameManager:
         hints_allowed: bool = True,
         hints_enabled: bool | None = None,
     ) -> None:
+        """Initialize the game manager with open-game limit and hint policy."""
         self.storage = storage
         self.max_open_games = max_open_games
         self.default_win_target = default_win_target
@@ -285,10 +287,12 @@ class GameManager:
         )
 
     def get_open_game(self, game_id: str) -> GameInstance | None:
+        """Return the active in-memory ``GameInstance`` for ``game_id``, or None."""
         with self._lock:
             return self._open_games.get(game_id)
 
     def list_open_games(self) -> list[GameInstance]:
+        """Evict stale games and return all currently open ``GameInstance`` objects."""
         with self._lock:
             self.cleanup_stale_open_games()
             return list(self._open_games.values())
@@ -420,6 +424,7 @@ class GameManager:
             return (game, res) if by_id else res
 
     def flush_game(self, game: GameInstance, ended: bool = False) -> None:
+        """Persist buffered moves and current game metadata to SQLite."""
         with self._lock:
             if game._pending_moves:
                 self.storage.insert_game_moves(game._pending_moves)
@@ -438,11 +443,13 @@ class GameManager:
             )
 
     def flush_all(self) -> None:
+        """Flush buffered moves and metadata for every open game to SQLite."""
         with self._lock:
             for g in list(self._open_games.values()):
                 self.flush_game(g, ended=False)
 
     def abandon_game(self, game: GameInstance) -> None:
+        """Mark a playing game abandoned, flush its final state, and drop it from open games."""
         with self._lock:
             if game.status == "playing":
                 game.status = "abandoned"
@@ -534,6 +541,7 @@ class GameManager:
             }
 
     def cleanup_stale_open_games(self, timeout_seconds: float = 86400.0) -> int:
+        """Abandon open games idle longer than ``timeout_seconds`` and return the count."""
         now = time.monotonic()
         stale = [g for g in self._open_games.values() if (now - g.last_activity) > timeout_seconds]
         for g in stale:
@@ -541,6 +549,7 @@ class GameManager:
         return len(stale)
 
     def board_list(self, game: GameInstance) -> list[int]:
+        """Unpack ``game.board`` into a flat 16-element list of tile values."""
         return board_to_list(game.board)
 
 

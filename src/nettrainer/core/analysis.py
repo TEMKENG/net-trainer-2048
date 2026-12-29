@@ -35,12 +35,14 @@ METRIC_KEYS: dict[str, str] = {
 
 
 def _value_key(val: Any) -> str:
+    """Normalize a setting value (joining lists with commas) into a stable string key."""
     if isinstance(val, list):
         return ",".join(str(v) for v in val)
     return str(val)
 
 
 def _extract_metric(run: dict[str, Any], metric: str) -> float | None:
+    """Look up ``metric`` (via ``METRIC_KEYS`` alias) on ``run``, returning None if non-finite."""
     col = METRIC_KEYS.get(metric, metric)
     val = run.get(col)
     if val is None:
@@ -146,6 +148,7 @@ def compute_shapley_contributions(
     cache: dict[frozenset[str], float] = {}
 
     def v_subset(subset: frozenset[str]) -> float:
+        """Mean metric across runs matching ``target`` on every key in ``subset`` (memoized)."""
         if subset in cache:
             return cache[subset]
         if not subset:

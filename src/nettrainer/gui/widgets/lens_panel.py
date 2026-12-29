@@ -27,6 +27,7 @@ TEACHER_KEYS = {
 
 
 def _pct(v: float | None, tr: Translator, decimals: int = 0) -> str:
+    """Format a 0..1 ratio as a locale-aware percentage string, or ``–``."""
     return "–" if v is None else f"{tr.fmt_float(v * 100, decimals)}%"
 
 
@@ -34,6 +35,7 @@ class LearningLensPanel(QWidget):
     """KPIs, insight sentence and per-phase exam breakdown."""
 
     def __init__(self, translator: Translator, parent: QWidget | None = None) -> None:
+        """Build Learning Lens status dot, KPI row, insight label, and phase bars."""
         super().__init__(parent)
         self._tr = translator
         self._tokens = dict(LIGHT_TOKENS)
@@ -69,11 +71,13 @@ class LearningLensPanel(QWidget):
     # ---- API ------------------------------------------------------------------
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Apply theme ``tokens`` to child bars and re-render status colours."""
         self._tokens = dict(tokens)
         self.categories.set_tokens(tokens)
         self._render()
 
     def retranslate(self) -> None:
+        """Refresh captions, tooltips, empty text, and narrative insight copy."""
         tr = self._tr.tr_text
         self.kpi_exam.set_caption(tr("Exam accuracy"))
         self.kpi_regret.set_caption(tr("Exam regret"))
@@ -102,6 +106,7 @@ class LearningLensPanel(QWidget):
         self._render()
 
     def on_lens(self, evt: LensEvent) -> None:
+        """Record new exam accuracy history and re-render the lens panel."""
         if evt.exam is not None and (not self.history or self.history[-1][0] != evt.exam.moves):
             if self.history and evt.exam.moves < self.history[-1][0]:
                 self.history.clear()  # network rebuilt: a new learning curve starts
@@ -124,6 +129,7 @@ class LearningLensPanel(QWidget):
     # ---- Rendering --------------------------------------------------------------
 
     def _render(self) -> None:
+        """Populate status text, KPI values, narrative summary, and phase bar rows."""
         tr, t = self._tr.tr_text, self._tokens
         evt = self._evt
         if evt is None or evt.status == "off":

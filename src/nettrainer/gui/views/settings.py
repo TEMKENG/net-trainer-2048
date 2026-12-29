@@ -35,6 +35,7 @@ class SettingsDialog(QDialog):
         translator: Translator,
         parent: QWidget | None = None,
     ) -> None:
+        """Build general and MCP AI agent configuration controls from ``settings``."""
         super().__init__(parent)
         self._settings = settings.model_copy(deep=True)
         self._tr = translator
@@ -147,17 +148,20 @@ class SettingsDialog(QDialog):
 
     @staticmethod
     def _select_combo(combo: QComboBox, value: object) -> None:
+        """Select the combo box entry whose item data matches ``value``."""
         idx = combo.findData(value)
         if idx >= 0:
             combo.setCurrentIndex(idx)
 
     def _toggle_token(self) -> None:
+        """Toggle masking of the MCP bearer token text field."""
         self._token_visible = not self._token_visible
         self._token_edit.setEchoMode(
             QLineEdit.EchoMode.Normal if self._token_visible else QLineEdit.EchoMode.Password
         )
 
     def _regen_token(self) -> None:
+        """Generate a new MCP bearer token, refresh snippets, and emit settings."""
         self._settings.mcp.token = generate_mcp_token()
         self._token_edit.setText(self._settings.mcp.token)
         self._refresh_snippets()
@@ -165,11 +169,13 @@ class SettingsDialog(QDialog):
 
     @staticmethod
     def _copy_text(text: str) -> None:
+        """Copy ``text`` to the system clipboard when available."""
         cb = QGuiApplication.clipboard()
         if cb is not None:
             cb.setText(text)
 
     def _refresh_snippets(self) -> None:
+        """Regenerate copy-pasteable MCP client configuration snippets."""
         addr = f"http://127.0.0.1:{self._settings.mcp.port}/mcp"
         tok = self._settings.mcp.token
         self._snippets.setPlainText(
@@ -185,6 +191,7 @@ class SettingsDialog(QDialog):
         )
 
     def _emit_update(self) -> None:
+        """Read all form controls into ``_settings`` and emit a deep copy."""
         self._settings.language = self.lang_combo.currentData()
         self._settings.theme = self.theme_combo.currentData()
         self._settings.reduce_motion = self.reduce_motion_chk.isChecked()

@@ -17,6 +17,7 @@ class ParallelCoordinatesWidget(QWidget):
     run_selected = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
+        """Initialize empty run list, hit-test polyline cache, and default labels."""
         super().__init__(parent)
         self.setMinimumHeight(190)
         self._runs: list[dict[str, Any]] = []
@@ -29,10 +30,12 @@ class ParallelCoordinatesWidget(QWidget):
         }
 
     def set_labels(self, labels: dict[str, str]) -> None:
+        """Update translated axis and empty-state labels."""
         self._labels.update(labels)
         self.update()
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Apply theme colour ``tokens`` and repaint the chart."""
         self._tokens = dict(tokens)
         self.update()
 
@@ -42,12 +45,14 @@ class ParallelCoordinatesWidget(QWidget):
         metric: str = "agreement",
         selected_run_id: str | None = None,
     ) -> None:
+        """Set sweep runs, comparison metric, and highlighted run ID."""
         self._runs = list(runs)
         self._metric = metric
         self._selected_id = selected_run_id
         self.update()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
+        """Select the run whose polyline vertex lies closest to the click."""
         pos = event.position()
         best_id: str | None = None
         best_dist = 18.0
@@ -63,6 +68,7 @@ class ParallelCoordinatesWidget(QWidget):
             self.update()
 
     def paintEvent(self, _event: QPaintEvent) -> None:
+        """Draw varying parameter axes, metric axis, run polylines, and selection halo."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.fillRect(self.rect(), QColor(self._tokens["surface"]))
@@ -179,20 +185,24 @@ class HeatmapWidget(QWidget):
     """2D interaction heat map for two selectable experiment settings (FR-ANA-06)."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
+        """Initialize an empty 2D interaction heat map."""
         super().__init__(parent)
         self.setMinimumHeight(140)
         self._data: dict[str, Any] = {}
         self._tokens = dict(LIGHT_TOKENS)
 
     def set_tokens(self, tokens: dict[str, str]) -> None:
+        """Apply theme colour ``tokens`` and repaint the heat map."""
         self._tokens = dict(tokens)
         self.update()
 
     def set_heatmap(self, data: dict[str, Any]) -> None:
+        """Update matrix data and axis values, then schedule a repaint."""
         self._data = dict(data)
         self.update()
 
     def paintEvent(self, _event: QPaintEvent) -> None:
+        """Render the colour-scaled interaction matrix or empty-state message."""
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.fillRect(self.rect(), QColor(self._tokens["surface"]))

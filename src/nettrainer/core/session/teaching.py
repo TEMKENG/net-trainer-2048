@@ -58,6 +58,7 @@ class TeachingMixin:
     def start_teaching_game(
         self, *, win_target: int, seed: int | None, agent_name: str
     ) -> dict[str, Any]:
+        """MCP-facing wrapper to start a teaching game, returning ``{ok, state|error}``."""
         try:
             state = self.start_agent_teaching(
                 win_target=win_target, seed=seed, agent_name=agent_name
@@ -69,6 +70,7 @@ class TeachingMixin:
     def agent_make_move(
         self, *, game_id: str, direction: int, note: str | None = None
     ) -> dict[str, Any]:
+        """MCP-facing wrapper to play one integer-indexed move in a teaching game."""
         try:
             res = self.agent_move(game_id, DIRECTION_NAMES[direction], note=note)
             return {"ok": True, **res}
@@ -76,6 +78,7 @@ class TeachingMixin:
             return {"ok": False, "error": exc.code, **exc.params}
 
     def end_teaching_game(self, game_id: str) -> dict[str, Any]:
+        """MCP-facing wrapper to end a teaching game, returning ``{ok, state|error}``."""
         try:
             state = self.end_agent_teaching(game_id)
             return {"ok": True, "state": state}
@@ -83,11 +86,13 @@ class TeachingMixin:
             return {"ok": False, "error": exc.code}
 
     def get_teaching_game_state(self, game_id: str) -> dict[str, Any] | None:
+        """Return state for ``game_id`` if it is the active teaching game, else None."""
         if not self.is_teaching_game(game_id):
             return None
         return self.game_manager.get_state_dict(game_id)
 
     def preview_teaching_game(self, game_id: str) -> dict[str, Any] | None:
+        """Preview all four moves for the active teaching game, or None if not teaching."""
         if not self.is_teaching_game(game_id):
             return None
         res = self.game_manager.preview_moves(game_id)
@@ -96,6 +101,7 @@ class TeachingMixin:
     def hint_teaching_game(
         self, game_id: str, heuristic: str, look_ahead: int
     ) -> dict[str, Any] | None:
+        """Request a teacher hint for the active teaching game, or None if not teaching."""
         if not self.is_teaching_game(game_id):
             return None
         res = self.game_manager.get_hint(game_id, heuristic=heuristic, look_ahead=look_ahead)
@@ -133,15 +139,18 @@ class TeachingMixin:
         return dict(res["result"])
 
     def is_teaching_game(self, game_id: str) -> bool:
+        """Return True when ``game_id`` matches the currently active teaching game."""
         return self._teaching_game_id == game_id
 
     def end_agent_teaching(self, game_id: str) -> dict[str, Any]:
+        """Synchronously end the active agent teaching game on the session thread."""
         res = self._send("agent_end", {"game_id": game_id}, wait=True)
         return dict(res["state"])
 
     # ── Session-thread handlers ──────────────────────────────────────────────
 
     def _handle_agent_start(self, payload: dict[str, Any], out: dict[str, Any] | None) -> None:
+        """Start an agent-taught game if enabled and no other agent is currently teaching."""
         if self.config.teacher.kind != "agent":
             raise GameError(
                 "TEACHING_OFF",
@@ -173,6 +182,7 @@ class TeachingMixin:
             out["state"] = game.to_mcp_state()
 
     def _handle_agent_move(self, payload: dict[str, Any], out: dict[str, Any] | None) -> None:
+        """Apply an agent move, queue training, emit move/game-over events, and populate ``out``."""
         gid = str(payload["game_id"])
         direction = str(payload["direction"])
         note = payload.get("note")
@@ -286,6 +296,7 @@ class TeachingMixin:
             out["result"] = result_dict
 
     def _handle_agent_end(self, payload: dict[str, Any], out: dict[str, Any] | None) -> None:
+        """End ``game_id`` and clear teaching state if it was the active teaching game."""
         gid = str(payload["game_id"])
         state = self.game_manager.end_game(gid)
         if gid == self._teaching_game_id:

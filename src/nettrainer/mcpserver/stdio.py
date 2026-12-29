@@ -17,6 +17,7 @@ from nettrainer.mcpserver.server import NetTrainerMcpServer
 
 
 def _configure_stderr_logging() -> None:
+    """Send structured warning logs to stderr so stdout carries pure JSON-RPC."""
     logging.basicConfig(
         stream=sys.stderr,
         level=logging.WARNING,

@@ -87,6 +87,7 @@ class Network3DWidget(QWidget):
     """Interactive 3D tower visualisation of the 2048 board and the neural network."""
 
     def __init__(self, parent: QWidget | None = None) -> None:
+        """Initialize camera, sprite/font caches, layer geometry, and frame timer."""
         super().__init__(parent)
         self.setMinimumSize(420, 420)
         self.setMouseTracking(True)
@@ -188,6 +189,7 @@ class Network3DWidget(QWidget):
         self.update()
 
     def set_reduce_motion(self, reduce: bool) -> None:
+        """Jump firing sequences to final state and pause animation when enabled."""
         self._reduce_motion = bool(reduce)
         if reduce:
             self._anim_t = 1.0
@@ -195,6 +197,7 @@ class Network3DWidget(QWidget):
         self.update()
 
     def set_auto_rotate(self, enabled: bool) -> None:
+        """Toggle slow camera orbiting (disabled and front-facing in human play)."""
         self._auto_rotate = bool(enabled)
         if not enabled:
             self._yaw = 0.0  # FR-HUM-02: front-facing when the human plays
@@ -207,6 +210,7 @@ class Network3DWidget(QWidget):
             self._anim_t = 1.0
 
     def set_speed(self, speed: float) -> None:
+        """Scale firing-sequence duration to match slider ``speed`` (0–1)."""
         self._speed = float(speed)
         self._anim_duration = animation_duration_for_speed(self._speed)
         self.set_turbo(speed >= 0.95)
@@ -223,6 +227,7 @@ class Network3DWidget(QWidget):
     rebuild_network = rebuild
 
     def _rebuild_geometry(self) -> None:
+        """Precompute 2D grid coordinates for input, hidden, and output layers."""
         sizes = [16, *self._hidden_sizes]
         self._layer_xz = [_grid_coords(n) for n in sizes]
         out = np.array([[ax, az] for _, ax, az in DIRECTION_ARROWS], dtype=np.float64)
@@ -264,6 +269,7 @@ class Network3DWidget(QWidget):
         self.update()
 
     def reset_camera(self) -> None:
+        """Restore default yaw, pitch, and zoom."""
         self._yaw = 0.35 if self._auto_rotate else 0.0
         self._pitch = 0.62
         self._zoom = 1.0
@@ -272,6 +278,7 @@ class Network3DWidget(QWidget):
     # ---- Frame scheduling ---------------------------------------------------
 
     def _needs_frames(self) -> bool:
+        """Return True while the widget is visible and animating or orbiting."""
         if not self.isVisible():
             return False
         if self._reduce_motion:
@@ -295,6 +302,7 @@ class Network3DWidget(QWidget):
         self._timer.stop()
 
     def _on_tick(self) -> None:
+        """Advance firing animation, auto-rotation, and pulse by elapsed time."""
         now = self._clock.elapsed()
         dt = max(0.0, min(0.1, (now - self._last_tick_ms) / 1000.0))
         self._last_tick_ms = now
@@ -407,6 +415,7 @@ class Network3DWidget(QWidget):
     # ---- Painting -----------------------------------------------------------
 
     def paintEvent(self, _event: QPaintEvent) -> None:
+        """Render the board, mesh, decision/teacher paths, neurons, arrows, and labels."""
         self._last_paint_ms = self._clock.elapsed()
         self.frames_painted += 1
         t = self._tokens
@@ -540,6 +549,7 @@ class Network3DWidget(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
 
         def edge_line(li: int, si: int, di: int) -> QLineF | None:
+            """Return projected screen line for edge ``(li, si -> di)`` if in bounds."""
             if li >= n_layers - 1:
                 return None
             sxa, sya = layer_pts[li]
